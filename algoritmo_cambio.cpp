@@ -1192,7 +1192,7 @@ static int solve_near_minimum_small(const BigInt *amount,const BigIntArray *deno
             const std::size_t value=values[i];
             if(!value || value>sum || maximum[sum-value]==kInf) continue;
             const std::size_t candidate=maximum[sum-value]+1;
-            if(candidate>maximum[sum]) {
+            if(maximum[sum]==kInf || candidate>maximum[sum]) {
                 maximum[sum]=candidate;
                 previous[sum]=sum-value;
                 coin[sum]=i;
