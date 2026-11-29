@@ -846,8 +846,27 @@ static void test_nearest_minimum_small_amount_no_repeated_search()
     bigint_array_free(&denoms);
 }
 
+static void test_nearest_minimum_many_denominations_linear_memory()
+{
+    const char *d[]={"1","4","6"};
+    const char *expected[]={"49999","0","0"};
+    BigInt amount{nullptr},covered{nullptr};
+    BigIntArray denom{},out{};
+    check_int(crear_arreglo(&denom,d,3),"many denomination minimum setup");
+    check_int(bigint_init(&amount,"49999"),"many denomination minimum amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denom,49999,
+        std::numeric_limits<std::size_t>::max(),&covered,&out),
+        "many denomination minimum avoids coin-count matrix");
+    check_int(covered.digits && std::string(covered.digits)=="49999",
+        "many denomination minimum coverage");
+    check_arreglo_texto(&out,expected,3,"many denomination maximum-piece solution");
+    bigint_array_free(&out);bigint_free(&covered);bigint_free(&amount);
+    bigint_array_free(&denom);
+}
+
 int main(void)
 {
+    test_nearest_minimum_many_denominations_linear_memory();
     test_nearest_minimum_small_amount_no_repeated_search();
     test_large_nearest_minimum_two_denominations();
     test_large_nearest_at_most_two_coins();
