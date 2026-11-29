@@ -1227,11 +1227,12 @@ int calcular_cambio_cercano_con_rango(const BigInt *m, const BigIntArray *d, std
         return solve_near_single_big(m,d,nullptr,lo,hi,covered,s);
     if (hi == 2 && lo <= 2 && d && d->len <= 256)
         return solve_near_any_two_coins(m,d,nullptr,lo,covered,s);
-    if (hi==std::numeric_limits<std::size_t>::max() && lo>0) {
-        int small=solve_near_minimum_small(m,d,lo,covered,s);
-        if(small>=0) return small;
-    }
     std::size_t shortAmount=0;
+    if (hi==std::numeric_limits<std::size_t>::max() && lo>0 &&
+        to_size(m,kMaxAmount,&shortAmount)) {
+        int small=solve_near_minimum_small(m,d,lo,covered,s);
+        return small>=0 ? small : 0;
+    }
     if (hi==std::numeric_limits<std::size_t>::max() &&
         !to_size(m,kMaxAmount,&shortAmount)) {
         int exact=solve_nearest_large_two_unlimited(m,d,lo,covered,s);
