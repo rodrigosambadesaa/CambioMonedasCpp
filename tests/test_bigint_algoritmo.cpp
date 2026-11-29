@@ -821,8 +821,34 @@ static void test_large_nearest_minimum_two_denominations(void)
     bigint_array_free(&denom);
 }
 
+static void test_nearest_minimum_small_amount_no_repeated_search()
+{
+    const char *d[]={"50000","49999"};
+    const char *expected[]={"0","1"};
+    BigInt amount={0}, covered={0};
+    BigIntArray denoms={0}, out={0};
+    check_int(crear_arreglo(&denoms,d,2),"small nearest minimum denominations");
+    check_int(bigint_init(&amount,"49999"),"small nearest minimum amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denoms,1,
+        std::numeric_limits<std::size_t>::max(),&covered,&out),"small nearest minimum");
+    check_int(covered.digits && strcmp(covered.digits,"49999")==0,"small minimum coverage");
+    check_arreglo_texto(&out,expected,2,"small minimum counts");
+    bigint_array_free(&out); bigint_free(&covered); bigint_free(&amount);
+    bigint_array_free(&denoms);
+    const char *d2[]={"2","1"};
+    const char *expected2[]={"0","49999"};
+    check_int(crear_arreglo(&denoms,d2,2),"small large-minimum denominations");
+    check_int(bigint_init(&amount,"49999"),"small large-minimum amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denoms,49999,
+        std::numeric_limits<std::size_t>::max(),&covered,&out),"large minimum exact result");
+    check_arreglo_texto(&out,expected2,2,"large minimum counts");
+    bigint_array_free(&out); bigint_free(&covered); bigint_free(&amount);
+    bigint_array_free(&denoms);
+}
+
 int main(void)
 {
+    test_nearest_minimum_small_amount_no_repeated_search();
     test_large_nearest_minimum_two_denominations();
     test_large_nearest_at_most_two_coins();
     test_thirteen_and_twenty_piece_gcd_one();
