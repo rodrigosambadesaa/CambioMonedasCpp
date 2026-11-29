@@ -1172,6 +1172,54 @@ int solve_near_any_two_coins(const BigInt *amount, const BigIntArray *denom,
     return ok ? 1 : 0;
 }
 
+// Maximum-piece DP for nearest change with a positive lower bound and
+// unlimited stock. Keeping only the maximum piece count per sum is exact:
+// a sum satisfies the lower bound iff its maximum attainable count does.
+static int solve_near_minimum_small(const BigInt *amount,const BigIntArray *denom,
+                                    std::size_t min_coins,BigInt *covered,
+                                    BigIntArray *result) {
+    std::size_t requested=0;
+    if(!amount || !denom || !covered || !result ||
+       !to_size(amount,kMaxAmount,&requested)) return -1;
+    if(requested==0) return 0;
+    std::vector<std::size_t> values;
+    if(!read_values(denom,requested,&values)) return -1;
+    std::vector<std::size_t> maximum(requested+1,kInf),previous(requested+1,0),
+                             coin(requested+1,values.size());
+    maximum[0]=0;
+    for(std::size_t sum=1;sum<=requested;++sum) {
+        for(std::size_t i=0;i<values.size();++i) {
+            const std::size_t value=values[i];
+            if(!value || value>sum || maximum[sum-value]==kInf) continue;
+            const std::size_t candidate=maximum[sum-value]+1;
+            if(candidate>maximum[sum]) {
+                maximum[sum]=candidate;
+                previous[sum]=sum-value;
+                coin[sum]=i;
+            }
+        }
+    }
+    std::size_t best=requested;
+    while(best>0 && (maximum[best]==kInf || maximum[best]<min_coins))
+        --best;
+    if(best==0) return 0;
+    std::vector<std::size_t> counts(values.size(),0);
+    for(std::size_t sum=best;sum>0;sum=previous[sum]) {
+        if(coin[sum]>=values.size() || previous[sum]>=sum) return 0;
+        ++counts[coin[sum]];
+    }
+    if(!set_result(counts,result)) return 0;
+    BigInt bestBig{nullptr};
+    const std::string bestText=std::to_string(best);
+    if(!bigint_init(&bestBig,bestText.c_str()) || !bigint_set(covered,&bestBig)) {
+        bigint_free(&bestBig);
+        bigint_array_free(result);
+        return 0;
+    }
+    bigint_free(&bestBig);
+    return 1;
+}
+
 int calcular_cambio_cercano_con_rango(const BigInt *m, const BigIntArray *d, std::size_t lo, std::size_t hi, BigInt *covered, BigIntArray *s) {
     if (lo <= 1 && hi == 1)
         return solve_near_any_one_coin(m,d,nullptr,covered,s);
@@ -1179,9 +1227,13 @@ int calcular_cambio_cercano_con_rango(const BigInt *m, const BigIntArray *d, std
         return solve_near_single_big(m,d,nullptr,lo,hi,covered,s);
     if (hi == 2 && lo <= 2 && d && d->len <= 256)
         return solve_near_any_two_coins(m,d,nullptr,lo,covered,s);
+    if (hi==std::numeric_limits<std::size_t>::max() && lo>0) {
+        int small=solve_near_minimum_small(m,d,lo,covered,s);
+        if(small>=0) return small;
+    }
     std::size_t shortAmount=0;
     if (hi==std::numeric_limits<std::size_t>::max() &&
-        (lo>0 || !to_size(m,kMaxAmount,&shortAmount))) {
+        !to_size(m,kMaxAmount,&shortAmount)) {
         int exact=solve_nearest_large_two_unlimited(m,d,lo,covered,s);
         if(exact>=0) return exact;
     }
