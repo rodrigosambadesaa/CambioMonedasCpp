@@ -1181,7 +1181,7 @@ int calcular_cambio_cercano_con_rango(const BigInt *m, const BigIntArray *d, std
         return solve_near_any_two_coins(m,d,nullptr,lo,covered,s);
     std::size_t shortAmount=0;
     if (hi==std::numeric_limits<std::size_t>::max() &&
-        !to_size(m,kMaxAmount,&shortAmount)) {
+        (lo>0 || !to_size(m,kMaxAmount,&shortAmount))) {
         int exact=solve_nearest_large_two_unlimited(m,d,lo,covered,s);
         if(exact>=0) return exact;
     }
