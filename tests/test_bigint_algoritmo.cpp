@@ -864,8 +864,29 @@ static void test_nearest_minimum_many_denominations_linear_memory()
     bigint_array_free(&denom);
 }
 
+static void test_nearest_minimum_bounded_stock_linear_memory()
+{
+    const char *d[]={"1","4","6"};
+    const char *stock[]={"50","20","10"};
+    const char *expected[]={"50","11","1"};
+    BigInt amount{nullptr},covered{nullptr};
+    BigIntArray denom{},limits{},out{};
+    check_int(crear_arreglo(&denom,d,3),"bounded minimum denominations");
+    check_int(crear_arreglo(&limits,stock,3),"bounded minimum stock");
+    check_int(bigint_init(&amount,"100"),"bounded minimum amount");
+    check_int(calcular_cambio_cercano_stock_con_rango(&amount,&denom,&limits,30,
+        std::numeric_limits<std::size_t>::max(),&covered,&out),
+        "bounded minimum uses compact DP");
+    check_int(covered.digits && std::string(covered.digits)=="100",
+        "bounded minimum covered amount");
+    check_arreglo_texto(&out,expected,3,"bounded maximum-piece counts");
+    bigint_array_free(&out);bigint_free(&covered);bigint_free(&amount);
+    bigint_array_free(&limits);bigint_array_free(&denom);
+}
+
 int main(void)
 {
+    test_nearest_minimum_bounded_stock_linear_memory();
     test_nearest_minimum_many_denominations_linear_memory();
     test_nearest_minimum_small_amount_no_repeated_search();
     test_large_nearest_minimum_two_denominations();
