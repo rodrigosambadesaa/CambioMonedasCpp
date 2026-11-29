@@ -1337,7 +1337,6 @@ int calcular_cambio_cercano_stock_con_rango(const BigInt *m, const BigIntArray *
             if(exact>=0) return exact;
         }
     }
-    std::size_t smallStockAmount=0;
     if (m && !to_size(m,kMaxAmount,&smallStockAmount)) {
         int scaled=solve_near_common_unit(m,d,st,lo,hi,covered,s);
         if (scaled>=0) return scaled;
