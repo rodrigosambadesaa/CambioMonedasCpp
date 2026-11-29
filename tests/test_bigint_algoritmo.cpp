@@ -772,8 +772,124 @@ static void test_large_nearest_at_most_two_coins(void)
     bigint_array_free(&denom); bigint_free(&amount);
 }
 
+static void test_large_nearest_minimum_two_denominations(void)
+{
+    const char *d[]={"50000","49999"};
+    const char *expected[]={"5","0"};
+    BigInt amount{nullptr},covered{nullptr};
+    BigIntArray denom{},out{};
+    check_int(crear_arreglo(&denom,d,2),"nearest minimum types");
+    check_int(bigint_init(&amount,"250001"),"nearest minimum amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denom,5,
+              std::numeric_limits<std::size_t>::max(),&covered,&out),
+              "nearest with minimum five pieces must return best lower sum");
+    check_int(covered.digits && std::string(covered.digits)=="250000",
+              "nearest with minimum five pieces coverage");
+    check_arreglo_texto(&out,expected,2,"nearest with minimum five pieces counts");
+    bigint_array_free(&out);bigint_free(&covered);bigint_free(&amount);
+    check_int(bigint_init(&amount,"200000"),"nearest impossible minimum");
+    check_int(!calcular_cambio_cercano_con_rango(&amount,&denom,5,
+              std::numeric_limits<std::size_t>::max(),&covered,&out),
+              "nearest minimum five cannot fit below five times smallest");
+    bigint_free(&amount);
+    check_int(bigint_init(&amount,"250000"),"nearest exact minimum amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denom,5,
+              std::numeric_limits<std::size_t>::max(),&covered,&out),
+              "nearest minimum should retain exact sum");
+    check_int(covered.digits && std::string(covered.digits)=="250000",
+              "nearest exact minimum covered");
+    check_arreglo_texto(&out,expected,2,"nearest exact minimum counts");
+    bigint_array_free(&out);bigint_free(&covered);bigint_free(&amount);
+
+    // This amount is strictly above the C++ ordinary DP ceiling (500000),
+    // forcing the new large-BigInt nearest route instead of the old DP loop.
+    const char *expectedLarge[]={"15","0"};
+    check_int(bigint_init(&amount,"750001"),"nearest minimum above DP amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denom,15,
+              std::numeric_limits<std::size_t>::max(),&covered,&out),
+              "nearest fifteen-piece result beyond 500000");
+    check_int(covered.digits && std::string(covered.digits)=="750000",
+              "nearest fifteen-piece covered beyond DP");
+    check_arreglo_texto(&out,expectedLarge,2,"nearest fifteen-piece counts");
+    bigint_array_free(&out);bigint_free(&covered);bigint_free(&amount);
+    check_int(bigint_init(&amount,"700001"),"nearest minimum insufficient above DP");
+    check_int(!calcular_cambio_cercano_con_rango(&amount,&denom,15,
+              std::numeric_limits<std::size_t>::max(),&covered,&out),
+              "nearest minimum fifteen pieces provably infeasible");
+    bigint_free(&amount);
+
+    bigint_array_free(&denom);
+}
+
+static void test_nearest_minimum_small_amount_no_repeated_search()
+{
+    const char *d[]={"50000","49999"};
+    const char *expected[]={"0","1"};
+    BigInt amount={0}, covered={0};
+    BigIntArray denoms={0}, out={0};
+    check_int(crear_arreglo(&denoms,d,2),"small nearest minimum denominations");
+    check_int(bigint_init(&amount,"49999"),"small nearest minimum amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denoms,1,
+        std::numeric_limits<std::size_t>::max(),&covered,&out),"small nearest minimum");
+    check_int(covered.digits && strcmp(covered.digits,"49999")==0,"small minimum coverage");
+    check_arreglo_texto(&out,expected,2,"small minimum counts");
+    bigint_array_free(&out); bigint_free(&covered); bigint_free(&amount);
+    bigint_array_free(&denoms);
+    const char *d2[]={"2","1"};
+    const char *expected2[]={"0","49999"};
+    check_int(crear_arreglo(&denoms,d2,2),"small large-minimum denominations");
+    check_int(bigint_init(&amount,"49999"),"small large-minimum amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denoms,49999,
+        std::numeric_limits<std::size_t>::max(),&covered,&out),"large minimum exact result");
+    check_arreglo_texto(&out,expected2,2,"large minimum counts");
+    bigint_array_free(&out); bigint_free(&covered); bigint_free(&amount);
+    bigint_array_free(&denoms);
+}
+
+static void test_nearest_minimum_many_denominations_linear_memory()
+{
+    const char *d[]={"1","4","6"};
+    const char *expected[]={"49999","0","0"};
+    BigInt amount{nullptr},covered{nullptr};
+    BigIntArray denom{},out{};
+    check_int(crear_arreglo(&denom,d,3),"many denomination minimum setup");
+    check_int(bigint_init(&amount,"49999"),"many denomination minimum amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denom,49999,
+        std::numeric_limits<std::size_t>::max(),&covered,&out),
+        "many denomination minimum avoids coin-count matrix");
+    check_int(covered.digits && std::string(covered.digits)=="49999",
+        "many denomination minimum coverage");
+    check_arreglo_texto(&out,expected,3,"many denomination maximum-piece solution");
+    bigint_array_free(&out);bigint_free(&covered);bigint_free(&amount);
+    bigint_array_free(&denom);
+}
+
+static void test_nearest_minimum_bounded_stock_linear_memory()
+{
+    const char *d[]={"1","4","6"};
+    const char *stock[]={"50","20","10"};
+    const char *expected[]={"50","11","1"};
+    BigInt amount{nullptr},covered{nullptr};
+    BigIntArray denom{},limits{},out{};
+    check_int(crear_arreglo(&denom,d,3),"bounded minimum denominations");
+    check_int(crear_arreglo(&limits,stock,3),"bounded minimum stock");
+    check_int(bigint_init(&amount,"100"),"bounded minimum amount");
+    check_int(calcular_cambio_cercano_stock_con_rango(&amount,&denom,&limits,30,
+        std::numeric_limits<std::size_t>::max(),&covered,&out),
+        "bounded minimum uses compact DP");
+    check_int(covered.digits && std::string(covered.digits)=="100",
+        "bounded minimum covered amount");
+    check_arreglo_texto(&out,expected,3,"bounded maximum-piece counts");
+    bigint_array_free(&out);bigint_free(&covered);bigint_free(&amount);
+    bigint_array_free(&limits);bigint_array_free(&denom);
+}
+
 int main(void)
 {
+    test_nearest_minimum_bounded_stock_linear_memory();
+    test_nearest_minimum_many_denominations_linear_memory();
+    test_nearest_minimum_small_amount_no_repeated_search();
+    test_large_nearest_minimum_two_denominations();
     test_large_nearest_at_most_two_coins();
     test_thirteen_and_twenty_piece_gcd_one();
     test_nine_and_twelve_piece_gcd_one();
