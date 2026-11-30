@@ -1220,6 +1220,77 @@ static int solve_near_minimum_small(const BigInt *amount,const BigIntArray *deno
     return 1;
 }
 
+// For smallest denomination m, S - m*pieces is the sum of d-m.
+// Lexicographically shortest paths (penalty, representative sum) over
+// residues mod m certify maximum pieces whenever the representative fits.
+// A feasible multiple of m is within m-1 units; no amount-sized DP is used.
+static int solve_near_minimum_residue(const BigInt *amount,const BigIntArray *denom,
+        std::size_t minimum,BigInt *covered,BigIntArray *result) {
+    constexpr std::size_t modLimit=1024, typeLimit=256, valueLimit=50000;
+    constexpr std::size_t cap=modLimit*valueLimit+modLimit;
+    if(!amount || !amount->digits || !denom || !denom->items ||
+       denom->len<3 || denom->len>typeLimit || !minimum || !covered || !result) return -1;
+    std::vector<std::size_t> values(denom->len),counts(denom->len,0);
+    std::size_t m=valueLimit+1, mi=0;
+    for(std::size_t i=0;i<values.size();++i) {
+        if(!to_size(&denom->items[i],valueLimit,&values[i]) || !values[i]) return -1;
+        if(values[i]<m) { m=values[i]; mi=i; }
+    }
+    if(m>modLimit) return -1;
+    ManagedBig divisor(std::to_string(m)),bound(std::to_string(minimum));
+    ManagedBig minCost,surplus,q,r;
+    if(!bigint_multiply(&divisor.number,&bound.number,&minCost.number)) return -1;
+    if(bigint_compare(amount,&minCost.number)<0) return 0;
+    if(!bigint_subtract(amount,&minCost.number,&surplus.number) ||
+       !bigint_divmod(amount,&divisor.number,&q.number,&r.number)) return -1;
+    std::size_t rem=0,available=0,room=0;
+    if(!to_size(&r.number,m-1,&rem)) return -1;
+    if(!to_size(amount,cap,&available)) available=cap;
+    if(!to_size(&surplus.number,cap,&room)) room=cap;
+    std::vector<std::size_t> penalty(m,kInf),base(m,kInf),parent(m,kInf),coin(m,kInf);
+    std::vector<unsigned char> done(m,0);
+    penalty[0]=base[0]=0;
+    for(std::size_t iteration=0;iteration<m;++iteration) {
+        std::size_t u=kInf;
+        for(std::size_t i=0;i<m;++i)
+            if(!done[i] && penalty[i]!=kInf &&
+               (u==kInf || penalty[i]<penalty[u] ||
+                (penalty[i]==penalty[u] && base[i]<base[u]))) u=i;
+        if(u==kInf) break;
+        done[u]=1;
+        for(std::size_t i=0;i<values.size();++i) {
+            const auto d=values[i],v=(u+d)%m;
+            if(d==m || done[v]) continue;
+            const auto np=penalty[u]+d-m,nb=base[u]+d;
+            if(np<penalty[v] || (np==penalty[v] && nb<base[v])) {
+                penalty[v]=np; base[v]=nb; parent[v]=u; coin[v]=i;
+            }
+        }
+    }
+    for(std::size_t delta=0;delta<m;++delta) {
+        const auto target=(rem+m-delta)%m;
+        if(penalty[target]==kInf || penalty[target]+delta>room) continue;
+        // A non-fitting representative does not prove infeasibility.
+        if(base[target]+delta>available) return -1;
+        for(std::size_t v=target,steps=0;v!=0;v=parent[v]) {
+            if(++steps>=m || coin[v]>=values.size() || parent[v]>=m) return -1;
+            ++counts[coin[v]];
+        }
+        ManagedBig gap(std::to_string(delta)),rep(std::to_string(base[target]));
+        ManagedBig candidate,extra,padding,rest;
+        if(!bigint_subtract(amount,&gap.number,&candidate.number) ||
+           !bigint_subtract(&candidate.number,&rep.number,&extra.number) ||
+           !bigint_divmod(&extra.number,&divisor.number,&padding.number,&rest.number) ||
+           !bigint_is_zero(&rest.number) || !set_result(counts,result)) return -1;
+        if(!bigint_array_set(result,mi,&padding.number) ||
+           !bigint_set(covered,&candidate.number)) {
+            bigint_array_free(result);return -1;
+        }
+        return 1;
+    }
+    return -1;
+}
+
 int calcular_cambio_cercano_con_rango(const BigInt *m, const BigIntArray *d, std::size_t lo, std::size_t hi, BigInt *covered, BigIntArray *s) {
     if (lo <= 1 && hi == 1)
         return solve_near_any_one_coin(m,d,nullptr,covered,s);
@@ -1237,6 +1308,10 @@ int calcular_cambio_cercano_con_rango(const BigInt *m, const BigIntArray *d, std
         !to_size(m,kMaxAmount,&shortAmount)) {
         int exact=solve_nearest_large_two_unlimited(m,d,lo,covered,s);
         if(exact>=0) return exact;
+    }
+    if (lo>0 && hi==std::numeric_limits<std::size_t>::max() && d && d->len>=3) {
+        int residue=solve_near_minimum_residue(m,d,lo,covered,s);
+        if(residue>=0) return residue;
     }
     std::size_t smallAmount=0;
     if (m && !to_size(m,kMaxAmount,&smallAmount)) {
