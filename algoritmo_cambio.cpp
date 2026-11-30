@@ -1064,13 +1064,26 @@ int solve_near_common_unit(const BigInt *amount, const BigIntArray *denom,
     ScaledChange scaled;
     if (!scale_common_unit(amount, denom, &scaled))
         return -1;
-    // The DP-based nearest solver only supports amounts <=500,000.
-    // An oversized *normalized* amount is unsupported, not proof that
-    // no smaller representable sum exists. The outer caller may have
-    // an exact large-BigInt route (for example two denominations).
+    // The positive-minimum unlimited solver can now handle oversized
+    // normalized amounts via the residue graph. Other routes still use DP.
+    // For the new large route, invoke the certifier directly so unsupported
+    // inputs remain distinguishable from a proven impossible request.
     std::size_t normalizedAmount = 0;
-    if (!to_size(&scaled.amount, kMaxAmount, &normalizedAmount))
-        return -1;
+    if (!to_size(&scaled.amount, kMaxAmount, &normalizedAmount)) {
+        if (stock || !lo || hi!=std::numeric_limits<std::size_t>::max())
+            return -1;
+        ManagedBig normalizedCovered;
+        int rc=scaled.denominations.len==2
+            ? solve_nearest_large_two_unlimited(&scaled.amount,&scaled.denominations,
+                lo,&normalizedCovered.number,result)
+            : ::solve_near_minimum_residue(&scaled.amount,&scaled.denominations,
+                lo,&normalizedCovered.number,result,true);
+        if (rc==1 && !bigint_multiply(&normalizedCovered.number,&scaled.factor,covered)) {
+            bigint_array_free(result);
+            return -1;
+        }
+        return rc;
+    }
     BigInt scaledCovered{nullptr};
     int ok = lo == 0
         ? solve_near_single_pass(&scaled.amount, &scaled.denominations, stock,
