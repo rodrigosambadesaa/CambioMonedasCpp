@@ -916,6 +916,40 @@ static void test_nearest_minimum_large_residue()
     bigint_free(&amount);bigint_array_free(&denom);
 }
 
+static void test_exact_minimum_residue_and_scaled()
+{
+    const char *d[]={"6","10","15"};
+    const char *scaled[]={"600000","1000000","1500000"};
+    const char *expected[]={"1000000","0","0"};
+    BigInt amount{nullptr},covered{nullptr};
+    BigIntArray denom{},out{};
+    const auto unlimited=std::numeric_limits<std::size_t>::max();
+    check_int(crear_arreglo(&denom,d,3),"exact residue denominations");
+    check_int(bigint_init(&amount,"6000000"),"exact residue amount");
+    check_int(calcular_cambio_optimo_con_rango(&amount,&denom,1000000,unlimited,&out),
+        "exact large minimum feasible");
+    check_arreglo_texto(&out,expected,3,"exact residue counts");
+    bigint_array_free(&out);
+    check_int(bigint_init(&amount,"6000001"),"exact residue nonrepresentable minimum");
+    check_int(!calcular_cambio_optimo_con_rango(&amount,&denom,1000000,unlimited,&out),
+        "exact must not return a smaller amount");
+    bigint_array_free(&out);bigint_array_free(&denom);
+    check_int(crear_arreglo(&denom,scaled,3),"scaled residue denominations");
+    check_int(bigint_init(&amount,"600000000001"),"scaled nearest amount");
+    check_int(calcular_cambio_cercano_con_rango(&amount,&denom,1000000,unlimited,&covered,&out),
+        "scaled nearest large minimum feasible");
+    check_int(covered.digits && std::string(covered.digits)=="600000000000","scaled covered amount");
+    check_arreglo_texto(&out,expected,3,"scaled counts");
+    bigint_array_free(&out);bigint_free(&covered);
+    check_int(!calcular_cambio_optimo_con_rango(&amount,&denom,1000000,unlimited,&out),
+        "scaled exact rejects remainder");
+    check_int(bigint_init(&amount,"600000000000"),"scaled exact amount");
+    check_int(calcular_cambio_optimo_con_rango(&amount,&denom,1000000,unlimited,&out),
+        "scaled exact large minimum feasible");
+    check_arreglo_texto(&out,expected,3,"scaled exact counts");
+    bigint_array_free(&out);bigint_array_free(&denom);bigint_free(&amount);
+}
+
 static void test_nearest_minimum_prefers_fewest_feasible()
 {
     const char *d[]={"1","4","6"};
@@ -942,6 +976,7 @@ static void test_nearest_minimum_prefers_fewest_feasible()
 int main(void)
 {
     test_nearest_minimum_prefers_fewest_feasible();
+    test_exact_minimum_residue_and_scaled();
     test_nearest_minimum_large_residue();
     test_nearest_minimum_bounded_stock_linear_memory();
     test_nearest_minimum_many_denominations_linear_memory();
