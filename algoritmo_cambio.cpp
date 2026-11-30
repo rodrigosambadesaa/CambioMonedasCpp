@@ -14,6 +14,9 @@
 #include <stdexcept>
 #include <functional>
 
+static int solve_near_minimum_residue(const BigInt *amount,const BigIntArray *denom,
+        std::size_t minimum,BigInt *covered,BigIntArray *result,bool nearest);
+
 namespace {
 constexpr std::size_t kMaxAmount = 500000;
 constexpr std::size_t kInf = std::numeric_limits<std::size_t>::max() / 4;
@@ -748,7 +751,16 @@ int solve(const BigInt *amount, const BigIntArray *denom, const BigIntArray *sto
             int exact=solve_large_residue(amount,denom,min_coins,max_coins,result);
             if (exact>=0) return exact;
         }
-        return solve_large(amount, denom, stock, min_coins, max_coins, result);
+        int greedy=solve_large(amount, denom, stock, min_coins, max_coins, result);
+        if (greedy) return greedy;
+        if (!stock && min_coins>0 && max_coins==std::numeric_limits<std::size_t>::max() &&
+            denom->len>=3) {
+            ManagedBig covered;
+            int residue=::solve_near_minimum_residue(amount,denom,min_coins,
+                                                   &covered.number,result,false);
+            if (residue>=0) return residue;
+        }
+        return 0;
     }
     std::vector<std::size_t> values;
     if (!read_values(denom, requested, &values)) return 0;
@@ -1052,22 +1064,38 @@ int solve_near_common_unit(const BigInt *amount, const BigIntArray *denom,
     ScaledChange scaled;
     if (!scale_common_unit(amount, denom, &scaled))
         return -1;
-    // The DP-based nearest solver only supports amounts <=500,000.
-    // An oversized *normalized* amount is unsupported, not proof that
-    // no smaller representable sum exists. The outer caller may have
-    // an exact large-BigInt route (for example two denominations).
+    // The positive-minimum unlimited solver can now handle oversized
+    // normalized amounts via the residue graph. Other routes still use DP.
+    // For the new large route, invoke the certifier directly so unsupported
+    // inputs remain distinguishable from a proven impossible request.
     std::size_t normalizedAmount = 0;
-    if (!to_size(&scaled.amount, kMaxAmount, &normalizedAmount))
-        return -1;
+    if (!to_size(&scaled.amount, kMaxAmount, &normalizedAmount)) {
+        if (stock || !lo || hi!=std::numeric_limits<std::size_t>::max())
+            return -1;
+        ManagedBig normalizedCovered;
+        int rc=scaled.denominations.len==2
+            ? solve_nearest_large_two_unlimited(&scaled.amount,&scaled.denominations,
+                lo,&normalizedCovered.number,result)
+            : ::solve_near_minimum_residue(&scaled.amount,&scaled.denominations,
+                lo,&normalizedCovered.number,result,true);
+        if (rc==1 && !bigint_multiply(&normalizedCovered.number,&scaled.factor,covered)) {
+            bigint_array_free(result);
+            return -1;
+        }
+        return rc;
+    }
     BigInt scaledCovered{nullptr};
     int ok = lo == 0
         ? solve_near_single_pass(&scaled.amount, &scaled.denominations, stock,
                                  hi, &scaledCovered, result)
-        : solve_near(&scaled.amount, &scaledCovered, result,
-                     [&](const BigInt *candidate, BigIntArray *out) {
-                         return solve(candidate, &scaled.denominations, stock,
-                                      lo, hi, out);
-                     });
+        : !stock
+            ? calcular_cambio_cercano_con_rango(&scaled.amount,&scaled.denominations,
+                                               lo,hi,&scaledCovered,result)
+            : solve_near(&scaled.amount, &scaledCovered, result,
+                         [&](const BigInt *candidate, BigIntArray *out) {
+                             return solve(candidate, &scaled.denominations, stock,
+                                          lo, hi, out);
+                         });
     if (ok && !bigint_multiply(&scaledCovered, &scaled.factor, covered)) {
         bigint_array_free(result);
         ok = 0;
@@ -1225,7 +1253,7 @@ static int solve_near_minimum_small(const BigInt *amount,const BigIntArray *deno
 // residues mod m certify maximum pieces whenever the representative fits.
 // A feasible multiple of m is within m-1 units; no amount-sized DP is used.
 static int solve_near_minimum_residue(const BigInt *amount,const BigIntArray *denom,
-        std::size_t minimum,BigInt *covered,BigIntArray *result) {
+        std::size_t minimum,BigInt *covered,BigIntArray *result,bool nearest) {
     constexpr std::size_t modLimit=1024, typeLimit=256, valueLimit=50000;
     constexpr std::size_t cap=modLimit*valueLimit+modLimit;
     if(!amount || !amount->digits || !denom || !denom->items ||
@@ -1267,7 +1295,7 @@ static int solve_near_minimum_residue(const BigInt *amount,const BigIntArray *de
             }
         }
     }
-    for(std::size_t delta=0;delta<m;++delta) {
+    for(std::size_t delta=0;delta<(nearest?m:1);++delta) {
         const auto target=(rem+m-delta)%m;
         if(penalty[target]==kInf || penalty[target]+delta>room) continue;
         // A non-fitting representative does not prove infeasibility.
@@ -1288,7 +1316,7 @@ static int solve_near_minimum_residue(const BigInt *amount,const BigIntArray *de
         }
         return 1;
     }
-    return -1;
+    return nearest?-1:0;
 }
 
 int calcular_cambio_cercano_con_rango(const BigInt *m, const BigIntArray *d, std::size_t lo, std::size_t hi, BigInt *covered, BigIntArray *s) {
@@ -1310,7 +1338,7 @@ int calcular_cambio_cercano_con_rango(const BigInt *m, const BigIntArray *d, std
         if(exact>=0) return exact;
     }
     if (lo>0 && hi==std::numeric_limits<std::size_t>::max() && d && d->len>=3) {
-        int residue=solve_near_minimum_residue(m,d,lo,covered,s);
+        int residue=solve_near_minimum_residue(m,d,lo,covered,s,true);
         if(residue>=0) return residue;
     }
     std::size_t smallAmount=0;
