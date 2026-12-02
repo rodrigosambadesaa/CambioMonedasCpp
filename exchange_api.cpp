@@ -238,7 +238,7 @@ DecimalRate parse_decimal_rate(std::string digits) {
     if (scale > 120 || digits.size() > 120) throw std::runtime_error("Tasa demasiado precisa");
     if (dot!=std::string::npos) digits.erase(dot,1);
     if (!numeric(digits) || std::all_of(digits.begin(),digits.end(),[](char c){return c=='0';}))
-        throw std::runtime_error("Tasa cero o invalida");
+        throw std::runtime_error("Tasa invalida: cero o formato incorrecto");
     return {digits, "1"+std::string(scale,'0'), printable};
 }
 DecimalRate read_stub_rate(const std::string &from, const std::string &to) {
