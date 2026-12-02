@@ -1,6 +1,7 @@
 #include "progvoraz_locale.h"
 #include <cassert>
 #include <cstring>
+#include <cstdio>
 
 int main()
 {
@@ -22,7 +23,15 @@ int main()
         {"Mexican peso", "peso_mexicano"}
     };
     for (const auto &alias : aliases)
-        assert(std::strcmp(progvoraz_map_currency_key(alias[0]), alias[1]) == 0);
+    {
+        const char *actual = progvoraz_map_currency_key(alias[0]);
+        if (!actual || std::strcmp(actual, alias[1]) != 0)
+        {
+            std::fprintf(stderr, "Alias %s: expected %s, received %s\n",
+                         alias[0], alias[1], actual ? actual : "(null)");
+            return 1;
+        }
+    }
     assert(progvoraz_map_currency_key(nullptr) == nullptr);
     assert(progvoraz_map_currency_key("") == nullptr);
 

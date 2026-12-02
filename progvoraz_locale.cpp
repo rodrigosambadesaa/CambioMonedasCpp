@@ -143,13 +143,13 @@ const char *progvoraz_map_currency_key(const char *input)
         return NULL;
 
     /* if: comprueba is_token_alias(normalized, "eur", "e", "euro", "euros") antes de ejecutar esta rama. */
-    if (is_token_alias(normalized, "eur", "e", "euro", NULL))
+    if (is_token_alias(normalized, "eur", "e", "euro", "euros"))
         return "euro";
     /* if: comprueba is_token_alias(normalized, "usd", "us", "dolar", "dollar") || strings_equal_ignore_case(normalized, "us_dollar") antes de ejecutar esta rama. */
     if (is_token_alias(normalized, "usd", "us", "dolar", "dollar") || strings_equal_ignore_case(normalized, "us_dollar") || strings_equal_ignore_case(normalized, "dolares"))
         return "dolar";
     /* if: comprueba is_token_alias(normalized, "jpy", "yen", "japanese_yen", "yenes") antes de ejecutar esta rama. */
-    if (is_token_alias(normalized, "jpy", "yen", "japanese_yen", NULL))
+    if (is_token_alias(normalized, "jpy", "yen", "japanese_yen", "yenes"))
         return "yen";
     /* if: comprueba is_token_alias(normalized, "gbp", "libra", "pound", "british_pound") antes de ejecutar esta rama. */
     if (is_token_alias(normalized, "gbp", "libra", "pound", "british_pound") || strings_equal_ignore_case(normalized, "libras"))

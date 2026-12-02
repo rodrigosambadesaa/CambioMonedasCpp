@@ -7,12 +7,13 @@ permissions:
 jobs:
   locale:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
-      - run: g++ -std=c++20 -Wall -Wextra -Wpedantic -I. tests/test_locale.cpp progvoraz_locale.cpp -o locale_test
+      - run: g++ -std=c++20 -Wall -Wextra -Wpedantic -I. tests/test_locale.cpp progvoraz_locale.cpp -o locale_test${{ runner.os == 'Windows' && '.exe' || '' }}
       - if: runner.os != 'Windows'
         run: ./locale_test
       - if: runner.os == 'Windows'
