@@ -7,7 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <regex>
+#include <utility>
 #include <string>
 
 #ifdef USE_LIBCURL
@@ -18,6 +18,121 @@ namespace {
 bool iso(const std::string &code) {
     return code.size() == 3 && std::all_of(code.begin(), code.end(),
         [](unsigned char c) { return c >= 'A' && c <= 'Z'; });
+}
+
+// The rate formats are intentionally flat JSON objects. Parse the entire
+// document, rather than searching for a key inside arbitrary text. A malformed
+// document, nested object, duplicate key or trailing byte invalidates the reply.
+struct Field {
+    std::string text;
+    bool quoted;
+};
+
+class FlatRateParser {
+    const std::string &input;
+    std::size_t position = 0;
+
+    static bool digit(char c) { return c >= '0' && c <= '9'; }
+
+    void whitespace() {
+        while (position < input.size()) {
+            const char c = input[position];
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\r') break;
+            ++position;
+        }
+    }
+
+    bool take(char c) {
+        whitespace();
+        if (position == input.size() || input[position] != c) return false;
+        ++position;
+        return true;
+    }
+
+    [[noreturn]] static void invalid() {
+        throw std::runtime_error("Tasa invalida: documento JSON incorrecto");
+    }
+
+    void expect(char c) {
+        if (!take(c)) invalid();
+    }
+
+    std::string string_value() {
+        expect('"');
+        std::string result;
+        while (position < input.size()) {
+            const unsigned char c = input[position++];
+            if (c == '"') return result;
+            // Rate keys, dates and ISO currency codes use plain ASCII. Escaped
+            // or non-ASCII strings are outside this deliberately narrow format.
+            if (c < 32 || c >= 127 || c == '\\') invalid();
+            result.push_back(static_cast<char>(c));
+        }
+        invalid();
+    }
+
+    std::string number_value() {
+        whitespace();
+        const std::size_t begin = position;
+        if (position < input.size() && input[position] == '-') ++position;
+        if (position == input.size() || !digit(input[position])) invalid();
+        if (input[position] == '0') {
+            ++position;
+        } else {
+            while (position < input.size() && digit(input[position])) ++position;
+        }
+        if (position < input.size() && input[position] == '.') {
+            ++position;
+            const auto fractional_begin = position;
+            while (position < input.size() && digit(input[position])) ++position;
+            if (position == fractional_begin) invalid();
+        }
+        if (position < input.size() &&
+            (input[position] == 'e' || input[position] == 'E')) {
+            ++position;
+            if (position < input.size() &&
+                (input[position] == '+' || input[position] == '-')) ++position;
+            const auto exponent_begin = position;
+            while (position < input.size() && digit(input[position])) ++position;
+            if (position == exponent_begin) invalid();
+        }
+        return input.substr(begin, position - begin);
+    }
+
+    Field value() {
+        whitespace();
+        if (position < input.size() && input[position] == '"')
+            return {string_value(), true};
+        return {number_value(), false};
+    }
+
+public:
+    explicit FlatRateParser(const std::string &document) : input(document) {}
+
+    std::map<std::string, Field> parse() {
+        std::map<std::string, Field> fields;
+        expect('{');
+        if (!take('}')) {
+            do {
+                const auto key = string_value();
+                expect(':');
+                auto field = value();
+                if (!fields.emplace(key, std::move(field)).second)
+                    throw std::runtime_error("Tasa duplicada: " + key);
+                if (take('}')) break;
+                expect(',');
+            } while (true);
+        }
+        whitespace();
+        if (position != input.size()) invalid();
+        return fields;
+    }
+};
+
+std::map<std::string, Field> parse_flat_object(const std::string &document) {
+    if (document.empty() || document.size() > 16384)
+        throw std::runtime_error("Tasa invalida: longitud JSON incorrecta");
+    return FlatRateParser(document).parse();
 }
 
 #ifdef USE_LIBCURL
@@ -32,35 +147,22 @@ size_t receive(char *data, size_t size, size_t count, void *context) {
     return n;
 }
 
-std::optional<std::string> unique_value(const std::string &json,
-                                        const std::string &key, bool number) {
-    const std::regex key_pattern("\"" + key + "\"\\s*:");
-    auto keys = std::sregex_iterator(json.begin(), json.end(), key_pattern);
-    if (keys == std::sregex_iterator() || ++keys != std::sregex_iterator())
-        return std::nullopt;
-    const std::regex pattern(number ?
-        "\"" + key + "\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*[,}]" :
-        "\"" + key + "\"\\s*:\\s*\"([^\"\\r\\n]+)\"\\s*[,}]");
-    std::smatch match;
-    if (!std::regex_search(json, match, pattern)) return std::nullopt;
-    std::string value = match[1].str();
-    return value;
-}
-
 std::optional<std::string> parse_rate(const std::string &json,
                                       const std::string &from,
                                       const std::string &to) {
-    if (json.empty() || json.size() > 16384 ||
-        json.find('{') == std::string::npos || json.find('}') == std::string::npos)
+    try {
+        const auto fields = parse_flat_object(json);
+        const auto base = fields.find("base"), quote = fields.find("quote"),
+                   rate = fields.find("rate");
+        if (base == fields.end() || quote == fields.end() || rate == fields.end() ||
+            !base->second.quoted || !quote->second.quoted || rate->second.quoted ||
+            base->second.text != from || quote->second.text != to)
+            return std::nullopt;
+        (void)parse_decimal_rate(rate->second.text);
+        return rate->second.text;
+    } catch (const std::exception &) {
         return std::nullopt;
-    if (unique_value(json, "base", false) != std::optional<std::string>(from) ||
-        unique_value(json, "quote", false) != std::optional<std::string>(to))
-        return std::nullopt;
-    auto rate = unique_value(json, "rate", true);
-    if (!rate || rate->size() > 100 ||
-        std::all_of(rate->begin(), rate->end(), [](char c) { return c == '0' || c == '.'; }))
-        return std::nullopt;
-    return rate;
+    }
 }
 #endif
 }
@@ -152,17 +254,14 @@ DecimalRate read_stub_rate(const std::string &from, const std::string &to) {
     if (input.bad()) throw std::runtime_error("Error leyendo tasas");
     if (count > 16384) throw std::runtime_error("Archivo de tasas demasiado grande");
     std::string document(buffer, static_cast<std::size_t>(count));
-    const std::regex keyPattern("\"" + from + "_" + to + "\"\\s*:");
-    auto found = std::sregex_iterator(document.begin(), document.end(), keyPattern);
-    if (found == std::sregex_iterator())
-        throw std::runtime_error("No existe tasa para " + from + "_" + to);
-    if (++found != std::sregex_iterator())
-        throw std::runtime_error("Tasa duplicada para " + from + "_" + to);
-    const std::regex pattern("\"" + from + "_" + to + "\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*[,}]");
-    std::smatch matches;
-    if (!std::regex_search(document, matches, pattern))
-        throw std::runtime_error("Tasa invalida para " + from + "_" + to);
-    return parse_decimal_rate(matches[1].str());
+    const auto fields = parse_flat_object(document);
+    const auto key = from + "_" + to;
+    const auto found = fields.find(key);
+    if (found == fields.end())
+        throw std::runtime_error("No existe tasa para " + key);
+    if (found->second.quoted)
+        throw std::runtime_error("Tasa invalida para " + key);
+    return parse_decimal_rate(found->second.text);
 }
 
 std::string convert_cents(const std::string &amount, const DecimalRate &rate) {
