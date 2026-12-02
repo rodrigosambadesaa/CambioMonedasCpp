@@ -34,13 +34,16 @@ size_t receive(char *data, size_t size, size_t count, void *context) {
 
 std::optional<std::string> unique_value(const std::string &json,
                                         const std::string &key, bool number) {
+    const std::regex key_pattern("\"" + key + "\"\\s*:");
+    auto keys = std::sregex_iterator(json.begin(), json.end(), key_pattern);
+    if (keys == std::sregex_iterator() || ++keys != std::sregex_iterator())
+        return std::nullopt;
     const std::regex pattern(number ?
-        "\\\"" + key + "\\\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)" :
-        "\\\"" + key + "\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");
-    std::sregex_iterator current(json.begin(), json.end(), pattern), end;
-    if (current == end) return std::nullopt;
-    std::string value = (*current)[1].str();
-    if (++current != end) return std::nullopt; // Ambiguous duplicate key.
+        "\"" + key + "\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*[,}]" :
+        "\"" + key + "\"\\s*:\\s*\"([^\"\\r\\n]+)\"\\s*[,}]");
+    std::smatch match;
+    if (!std::regex_search(json, match, pattern)) return std::nullopt;
+    std::string value = match[1].str();
     return value;
 }
 
