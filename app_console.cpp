@@ -1,4 +1,5 @@
 #include "app_console.h"
+#include "progvoraz_locale.h"
 #include "portable_cli.h"
 #include <string>
 #include <vector>
@@ -153,41 +154,41 @@ static int menu_global_command(const char *command)
     std::string mode(command);
     try
     {
-        if (mode == "historial" || mode == "history")
+        if (progvoraz_cmd_is_history(command))
             args.push_back("--history");
-        else if (mode == "resumen" || mode == "summary")
+        else if (progvoraz_cmd_is_summary(command))
         {
             args.push_back("--summary");
             args.push_back(prompt_value("Moneda para el resumen: "));
         }
-        else if (mode == "snapshot")
+        else if (progvoraz_cmd_is_snapshot(command))
         {
             args.push_back("--snapshot-stock");
             args.push_back(prompt_value("Ruta para copiar stock: "));
         }
-        else if (mode == "restaurar" || mode == "restore")
+        else if (progvoraz_cmd_is_restore(command))
         {
             args.push_back("--restore-stock");
             args.push_back(prompt_value("Ruta del snapshot: "));
         }
-        else if (mode == "reporte" || mode == "report")
+        else if (progvoraz_cmd_is_report(command))
         {
             args.push_back("--export-report");
             args.push_back(prompt_value("Ruta del reporte: "));
         }
-        else if (mode == "json")
+        else if (progvoraz_cmd_is_json(command))
         {
             args.push_back("--export-stock-json");
             args.push_back(prompt_value("Ruta del archivo JSON: "));
         }
-        else if (mode == "x" || mode == "convertir" || mode == "convert")
+        else if (mode == "x" || progvoraz_cmd_is_convert(command))
         {
             args.push_back("--convert");
             args.push_back(prompt_value("Moneda de origen: "));
             args.push_back(prompt_value("Moneda de destino: "));
             args.push_back(prompt_value("Importe en centimos: "));
         }
-        else if (mode == "caja" || mode == "specific")
+        else if (progvoraz_cmd_is_register(command) || progvoraz_cmd_is_specific(command))
         {
             args.push_back("--specific");
             args.push_back(prompt_value("Moneda de caja: "));
@@ -245,8 +246,7 @@ static int pedir_opcion(void)
     strncpy(comando, buffer, sizeof(comando) - 1);
     comando[sizeof(comando) - 1] = '\0';
     a_minusculas(comando);
-    if (strcmp(comando, "salir") == 0 || strcmp(comando, "exit") == 0 ||
-        strcmp(comando, "quit") == 0)
+    if (progvoraz_cmd_is_exit(comando))
         return -2;
     if (menu_global_command(comando)) return -9;
     if (strcmp(comando, "a") == 0 || strcmp(comando, "b") == 0 ||

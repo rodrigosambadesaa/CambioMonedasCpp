@@ -1,0 +1,19 @@
+name: C++ locale API parity
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  locale:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: g++ -std=c++20 -Wall -Wextra -Wpedantic -I. tests/test_locale.cpp progvoraz_locale.cpp -o locale_test
+      - if: runner.os != 'Windows'
+        run: ./locale_test
+      - if: runner.os == 'Windows'
+        run: .\locale_test.exe
