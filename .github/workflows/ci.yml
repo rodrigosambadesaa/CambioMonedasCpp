@@ -25,7 +25,7 @@ jobs:
 
       - name: Build GUI (Linux portable)
         if: runner.os == 'Linux'
-        run: g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 gui_portable.cpp moneda_gestion.cpp bigint.cpp vector_dinamico.cpp algoritmo_cambio.cpp -o progvoraz_gui
+        run: g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 gui_portable.cpp progvoraz_locale.cpp moneda_gestion.cpp bigint.cpp vector_dinamico.cpp algoritmo_cambio.cpp -o progvoraz_gui
 
       - name: Build (macOS)
         if: runner.os == 'macOS'
@@ -43,7 +43,7 @@ jobs:
 
       - name: Build GUI (macOS portable fallback)
         if: runner.os == 'macOS'
-        run: g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 gui_portable.cpp moneda_gestion.cpp bigint.cpp vector_dinamico.cpp algoritmo_cambio.cpp -o progvoraz_gui_portable
+        run: g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 gui_portable.cpp progvoraz_locale.cpp moneda_gestion.cpp bigint.cpp vector_dinamico.cpp algoritmo_cambio.cpp -o progvoraz_gui_portable
 
       - name: Unit tests (Linux)
         if: runner.os == 'Linux'
@@ -107,6 +107,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           printf "euro\nvolver\nsalir\n" | ./progvoraz_gui
+          python3 tests/test_gui_portable_parity.py ./progvoraz_gui
 
       - name: Unit tests (macOS)
         if: runner.os == 'macOS'
@@ -130,6 +131,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           printf "euro\nvolver\nsalir\n" | ./progvoraz_gui_portable
+          python3 tests/test_gui_portable_parity.py ./progvoraz_gui_portable
 
       - name: Smoke launch GUI Swift (macOS)
         if: runner.os == 'macOS'
