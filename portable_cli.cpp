@@ -10,7 +10,6 @@
 #include <unistd.h>
 #endif
 #include <limits>
-#include <regex>
 
 #include "portable_cli.h"
 #include "server_http.h"
@@ -402,78 +401,6 @@ void export_report(std::ostream &out, const Blocks &denoms, const Blocks &stocks
     }
 }
 
-
-std::string iso_code(const std::string &name) {
-    const std::string key = currency(name);
-    static const std::map<std::string,std::string> codes {
-        {"euro","EUR"},{"dolar","USD"},{"yen","JPY"},
-        {"libra","GBP"},{"franco_suizo","CHF"},{"dolar_canadiense","CAD"},
-        {"dolar_australiano","AUD"},{"yuan_chino","CNY"},{"peso_mexicano","MXN"}
-    };
-    if (auto it=codes.find(key); it!=codes.end()) return it->second;
-    if (key.size()==3 && std::all_of(key.begin(),key.end(),
-         [](unsigned char c){return c >= 'a' && c <= 'z';})) {
-        std::string result=key;
-        std::transform(result.begin(),result.end(),result.begin(),[](unsigned char c){return static_cast<char>(std::toupper(c));});
-        return result;
-    }
-    throw std::invalid_argument("Moneda ISO desconocida: " + name);
-}
-
-struct DecimalRate { std::string numerator, denominator, printable; };
-
-
-DecimalRate parse_decimal_rate(std::string digits) {
-    std::string printable=digits;
-    std::size_t dot=digits.find('.');
-    std::size_t scale=(dot==std::string::npos) ? 0 : digits.size()-dot-1;
-    if (scale > 30 || digits.size() > 100) throw std::runtime_error("Tasa demasiado precisa");
-    if (dot!=std::string::npos) digits.erase(dot,1);
-    if (!numeric(digits) || std::all_of(digits.begin(),digits.end(),[](char c){return c=='0';}))
-        throw std::runtime_error("Tasa cero o invalida");
-    return {digits, "1"+std::string(scale,'0'), printable};
-}
-DecimalRate read_stub_rate(const std::string &from, const std::string &to) {
-    if (from==to) return {"1","1","1"};
-    std::ifstream input("rates_stub.json", std::ios::binary);
-    if (!input) throw std::runtime_error("No existe rates_stub.json");
-    /* Bound memory BEFORE constructing the document, unlike an unbounded
-       istreambuf_iterator read followed by checking the result's size. */
-    char buffer[16385];
-    input.read(buffer, sizeof(buffer));
-    std::streamsize count = input.gcount();
-    if (count > 16384) throw std::runtime_error("Archivo de tasas demasiado grande");
-    std::string document(buffer, static_cast<std::size_t>(count));
-    const std::regex keyPattern("\"" + from + "_" + to + "\"\\s*:");
-    auto found = std::sregex_iterator(document.begin(), document.end(), keyPattern);
-    if (found == std::sregex_iterator())
-        throw std::runtime_error("No existe tasa para " + from + "_" + to);
-    if (++found != std::sregex_iterator())
-        throw std::runtime_error("Tasa duplicada para " + from + "_" + to);
-    const std::regex pattern("\"" + from + "_" + to + "\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)");
-    std::smatch matches;
-    if (!std::regex_search(document, matches, pattern))
-        throw std::runtime_error("Tasa invalida para " + from + "_" + to);
-    return parse_decimal_rate(matches[1].str());
-}
-
-std::string convert_cents(const std::string &amount, const DecimalRate &rate) {
-    if (!numeric(amount)) throw std::invalid_argument("Importe invalido");
-    OwnedInt value(amount), numerator(rate.numerator), denominator(rate.denominator);
-    OwnedInt two("2"), one("1"), product("0"), quotient("0"), remainder("0"), doubled("0");
-    if (!bigint_multiply(&value.value,&numerator.value,&product.value) ||
-        !bigint_divmod(&product.value,&denominator.value,&quotient.value,&remainder.value) ||
-        !bigint_multiply(&remainder.value,&two.value,&doubled.value))
-        throw std::runtime_error("Error de aritmetica BigInt");
-    if (bigint_compare(&doubled.value,&denominator.value)>=0) {
-        BigInt rounded{nullptr};
-        if (!bigint_add(&quotient.value,&one.value,&rounded))
-            throw std::runtime_error("Error redondeando BigInt");
-        bigint_free(&quotient.value);
-        quotient.value=rounded;
-    }
-    return quotient.value.digits;
-}
 
 std::optional<std::string> flag_value(const std::vector<std::string> &args, const std::string &flag) {
     auto it = std::find(args.begin(), args.end(), flag);
