@@ -1203,6 +1203,27 @@ int solve_near_any_two_coins(const BigInt *amount, const BigIntArray *denom,
 // Maximum-piece DP for nearest change with a positive lower bound and
 // unlimited stock. Keeping only the maximum piece count per sum is exact:
 // a sum satisfies the lower bound iff its maximum attainable count does.
+// Maximum pieces establish feasibility; optimize the tie at the same sum.
+// Keep the original feasible witness if the exact range exceeds our budget.
+static void refine_nearest_minimum(std::size_t covered,
+        const std::vector<std::size_t>& values,
+        const std::vector<std::size_t>* stock,std::size_t minimum,
+        std::vector<std::size_t>* counts) {
+    constexpr std::size_t budget=1'000'000;
+    const auto upper=std::accumulate(counts->begin(),counts->end(),std::size_t(0));
+    if(upper<=minimum || (stock && values.size()>budget/(covered+1))) return;
+    std::vector<std::size_t> plan;
+    bool ok=stock?solve_limited(covered,values,*stock,0,upper-1,&plan):
+                  solve_unlimited(covered,values,0,upper-1,&plan);
+    if(ok && std::accumulate(plan.begin(),plan.end(),std::size_t(0))>=minimum) {
+        counts->swap(plan);return;
+    }
+    if(upper<=301 && covered<=20000 && upper<=budget/(covered+1) &&
+       values.size()<=32 && (!stock || upper*(covered+1)<=budget/8) &&
+       solve_constrained(covered,values,stock,minimum,upper-1,&plan))
+        counts->swap(plan);
+}
+
 static int solve_near_minimum_small(const BigInt *amount,const BigIntArray *denom,
                                     std::size_t min_coins,BigInt *covered,
                                     BigIntArray *result) {
@@ -1236,6 +1257,7 @@ static int solve_near_minimum_small(const BigInt *amount,const BigIntArray *deno
         if(coin[sum]>=values.size() || previous[sum]>=sum) return 0;
         ++counts[coin[sum]];
     }
+    refine_nearest_minimum(best,values,nullptr,min_coins,&counts);
     if(!set_result(counts,result)) return 0;
     BigInt bestBig{nullptr};
     const std::string bestText=std::to_string(best);
@@ -1406,6 +1428,7 @@ static int solve_near_minimum_small_stock(const BigInt *amount,
         counts[nodes[node].index]+=nodes[node].quantity;
         node=nodes[node].previous;
     }
+    refine_nearest_minimum(best,values,&limits,min_coins,&counts);
     if(!set_result(counts,result)) return 0;
     BigInt bestBig{nullptr};
     const std::string bestText=std::to_string(best);
