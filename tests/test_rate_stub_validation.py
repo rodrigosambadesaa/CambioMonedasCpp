@@ -21,6 +21,11 @@ with tempfile.TemporaryDirectory(prefix="cpp-rate-stub-") as tmp:
         ('{"EUR_USD":1.09, "EUR_USD":9.99}', 2, "Tasa duplicada"),
         ('{"EUR_USD":1.09, "EUR_USD":"evil"}', 2, "Tasa duplicada"),
         ('{"EUR_USD":-1}', 2, "Tasa invalida"),
+        ('{"EUR_USD":1.09garbage}', 2, "Tasa invalida"),
+        ('{"EUR_USD":1.}', 2, "Tasa invalida"),
+        ('{"EUR_USD":1.2.3}', 2, "Tasa invalida"),
+        ('{"EUR_USD":1e3}', 2, "Tasa invalida"),
+        ('{"EUR_USD":1.00000000000000000000000000000000000001}', 0, "Destino=100"),
         ('{"EUR_USD":1.' + "0"*20000 + '}', 2, "demasiado grande"),
     ]
     for stub, exit_code, marker in examples:

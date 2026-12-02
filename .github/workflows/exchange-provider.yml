@@ -22,3 +22,4 @@ jobs:
         run: |
           python3 tests/test_stock_json_contract.py ./progvoraz
           python3 tests/test_exchange_stub.py ./progvoraz
+          python3 tests/test_rate_stub_validation.py ./progvoraz
