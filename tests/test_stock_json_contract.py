@@ -69,8 +69,8 @@ def main():
         # Leading zeros are legal in inventory text, not in raw JSON numbers.
         fixture = Path(temp) / "fixture"
         fixture.mkdir()
-        (fixture / "monedas.txt").write_text("euro\n0005\n0001\nzero\n000\n", encoding="utf-8")
-        (fixture / "stock.txt").write_text("euro\n0009\n0000\nzero\n0001\n", encoding="utf-8")
+        (fixture / "monedas.txt").write_text("euro\n0005\n0001\nzero\n000\nunordered\n1\n5\n", encoding="utf-8")
+        (fixture / "stock.txt").write_text("euro\n0009\n0000\nzero\n0001\nunordered\n1\n1\n", encoding="utf-8")
         command = [str(Path(part).resolve()) if Path(part).exists() else part
                    for part in sys.argv[1:]]
         exported = fixture / "result.json"
