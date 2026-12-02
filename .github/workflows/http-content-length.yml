@@ -1,0 +1,13 @@
+name: C++ HTTP framing parity
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  framing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: make release
+      - run: python3 tests/test_http_content_length.py ./progvoraz

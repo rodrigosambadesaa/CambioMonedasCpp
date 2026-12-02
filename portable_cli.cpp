@@ -582,6 +582,10 @@ void handle_http(HttpSocket client, std::size_t io_timeout_ms) {
         if (n <= 0) return;
         request.append(buffer, static_cast<std::size_t>(n));
     }
+    if (header_end + 4 > kMaxHeaders) {
+        send_http(client, 431, "Request Header Fields Too Large", "text/plain", "Headers Too Large");
+        return;
+    }
     std::istringstream input(request.substr(0, header_end + 2));
     std::string method, path, protocol, first_line;
     if (!std::getline(input, first_line)) return;
@@ -595,9 +599,14 @@ void handle_http(HttpSocket client, std::size_t io_timeout_ms) {
         auto colon = line.find(':');
         if (colon == std::string::npos) continue;
         std::string name = lowercase(trim(line.substr(0, colon)));
+        // Match the C reference: reject ambiguous framing, even identical lengths.
+        if (name == "transfer-encoding") {
+            send_http(client, 400, "Bad Request", "text/plain", "Unsupported Transfer-Encoding");
+            return;
+        }
         if (name == "content-length") {
             std::size_t parsed = 0;
-            if (!nonnegative_size(trim(line.substr(colon + 1)), parsed)) {
+            if (content_length.has_value() || !nonnegative_size(trim(line.substr(colon + 1)), parsed)) {
                 send_http(client, 400, "Bad Request", "text/plain", "Invalid Content-Length");
                 return;
             }
