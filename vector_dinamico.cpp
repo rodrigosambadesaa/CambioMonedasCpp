@@ -6,25 +6,28 @@
 
 struct STVECTOR
 {
-    TELEMENTO *datos;
+    void *datos;
     unsigned long tam;
     unsigned long capacidad;
+    size_t tam_elemento;
 };
 
-void crear(vectorP *v1, unsigned long tam1)
+void crear_bytes(vectorP *v1, unsigned long tam1, size_t tam_elemento)
 {
     vectorP nuevo;
-    /* Requiere *v1 == NULL: no perder la reserva anterior. */
+    /* El puntero de salida debe inicializarse a NULL. Evitar fugas al
+     * intentar crear encima de un vector que todavia esta vivo. */
     if (v1 == NULL || *v1 != NULL)
         return;
-    if ((uintmax_t)tam1 > SIZE_MAX / sizeof(TELEMENTO))
+    if (tam_elemento == 0 || (uintmax_t)tam1 > SIZE_MAX / tam_elemento)
         return;
-    nuevo = (vectorP)calloc(1, sizeof(*nuevo));
+    nuevo = static_cast<vectorP>(calloc(1, sizeof(*nuevo)));
     if (nuevo == NULL)
         return;
+    nuevo->tam_elemento = tam_elemento;
     if (tam1 > 0)
     {
-        nuevo->datos = (TELEMENTO *)calloc((size_t)tam1, sizeof(TELEMENTO));
+        nuevo->datos = calloc((size_t)tam1, tam_elemento);
         if (nuevo->datos == NULL)
         {
             free(nuevo);
@@ -36,27 +39,48 @@ void crear(vectorP *v1, unsigned long tam1)
     *v1 = nuevo;
 }
 
-int reservar(vectorP v1, unsigned long nueva_capacidad)
+void crear(vectorP *v1, unsigned long tam1)
 {
-    TELEMENTO *nuevo;
-    if (v1 == NULL)
+    crear_bytes(v1, tam1, sizeof(TELEMENTO));
+}
+
+void *datos(vectorP v1)
+{
+    return v1 == NULL ? NULL : v1->datos;
+}
+
+size_t tam_elemento_vector(vectorP v1)
+{
+    return v1 == NULL ? 0 : v1->tam_elemento;
+}
+
+unsigned long capacidad_vector(vectorP v1)
+{
+    return v1 == NULL ? 0 : v1->capacidad;
+}
+
+int reservar_bytes(vectorP v1, unsigned long capacidad)
+{
+    void *nuevo;
+    size_t anterior;
+    if (v1 == NULL || v1->tam_elemento == 0)
         return 0;
-    if (nueva_capacidad <= v1->capacidad)
+    if (capacidad <= v1->capacidad)
         return 1;
-    if ((uintmax_t)nueva_capacidad > SIZE_MAX / sizeof(TELEMENTO))
+    if ((uintmax_t)capacidad > SIZE_MAX / v1->tam_elemento)
         return 0;
-    nuevo = (TELEMENTO *)realloc(v1->datos,
-                                (size_t)nueva_capacidad * sizeof(TELEMENTO));
+    anterior = (size_t)v1->capacidad * v1->tam_elemento;
+    nuevo = realloc(v1->datos, (size_t)capacidad * v1->tam_elemento);
     if (nuevo == NULL)
         return 0;
-    memset(nuevo + v1->capacidad, 0,
-           (size_t)(nueva_capacidad - v1->capacidad) * sizeof(TELEMENTO));
+    memset(static_cast<unsigned char *>(nuevo) + anterior, 0,
+           ((size_t)capacidad - (size_t)v1->capacidad) * v1->tam_elemento);
     v1->datos = nuevo;
-    v1->capacidad = nueva_capacidad;
+    v1->capacidad = capacidad;
     return 1;
 }
 
-int redimensionar(vectorP v1, unsigned long nuevo_tam)
+int redimensionar_bytes(vectorP v1, unsigned long nuevo_tam)
 {
     unsigned long capacidad;
     if (v1 == NULL)
@@ -73,43 +97,75 @@ int redimensionar(vectorP v1, unsigned long nuevo_tam)
             }
             capacidad *= 2;
         }
-        if (!reservar(v1, capacidad))
+        if (!reservar_bytes(v1, capacidad))
             return 0;
     }
-    if (nuevo_tam > v1->tam)
-        memset(v1->datos + v1->tam, 0,
-               (size_t)(nuevo_tam - v1->tam) * sizeof(TELEMENTO));
-    else if (nuevo_tam < v1->tam)
-        memset(v1->datos + nuevo_tam, 0,
-               (size_t)(v1->tam - nuevo_tam) * sizeof(TELEMENTO));
+    if (nuevo_tam != v1->tam)
+    {
+        unsigned long inicio = nuevo_tam < v1->tam ? nuevo_tam : v1->tam;
+        unsigned long fin = nuevo_tam > v1->tam ? nuevo_tam : v1->tam;
+        memset(static_cast<unsigned char *>(v1->datos) + (size_t)inicio * v1->tam_elemento, 0,
+               (size_t)(fin - inicio) * v1->tam_elemento);
+    }
     v1->tam = nuevo_tam;
     return 1;
 }
 
+int agregar_bytes(vectorP v1, const void *elemento)
+{
+    void *copia;
+    unsigned long anterior;
+    if (v1 == NULL || elemento == NULL || v1->tam == ULONG_MAX)
+        return 0;
+    /* Copia previa: elemento puede apuntar al buffer movido por realloc. */
+    copia = malloc(v1->tam_elemento);
+    if (copia == NULL)
+        return 0;
+    memcpy(copia, elemento, v1->tam_elemento);
+    anterior = v1->tam;
+    if (!redimensionar_bytes(v1, anterior + 1))
+    {
+        free(copia);
+        return 0;
+    }
+    memcpy(static_cast<unsigned char *>(v1->datos) + (size_t)anterior * v1->tam_elemento,
+           copia, v1->tam_elemento);
+    free(copia);
+    return 1;
+}
+
+int reservar(vectorP v1, unsigned long capacidad)
+{
+    return v1 != NULL && v1->tam_elemento == sizeof(TELEMENTO)
+               ? reservar_bytes(v1, capacidad) : 0;
+}
+
+int redimensionar(vectorP v1, unsigned long nuevo_tam)
+{
+    return v1 != NULL && v1->tam_elemento == sizeof(TELEMENTO)
+               ? redimensionar_bytes(v1, nuevo_tam) : 0;
+}
+
 int agregar(vectorP v1, TELEMENTO valor)
 {
-    unsigned long anterior;
-    if (v1 == NULL || v1->tam == ULONG_MAX)
-        return 0;
-    anterior = v1->tam;
-    if (!redimensionar(v1, anterior + 1))
-        return 0;
-    v1->datos[anterior] = valor;
-    return 1;
+    return v1 != NULL && v1->tam_elemento == sizeof(TELEMENTO)
+               ? agregar_bytes(v1, &valor) : 0;
 }
 
 void asignar(vectorP v1, unsigned long posicion, TELEMENTO valor)
 {
-    if (v1 == NULL || posicion >= v1->tam)
+    if (v1 == NULL || posicion >= v1->tam ||
+        v1->tam_elemento != sizeof(TELEMENTO))
         return;
-    v1->datos[posicion] = valor;
+    (static_cast<TELEMENTO *>(v1->datos))[posicion] = valor;
 }
 
 TELEMENTO recuperar(vectorP v1, unsigned long posicion)
 {
-    if (v1 == NULL || posicion >= v1->tam)
+    if (v1 == NULL || posicion >= v1->tam ||
+        v1->tam_elemento != sizeof(TELEMENTO))
         return 0;
-    return v1->datos[posicion];
+    return (static_cast<TELEMENTO *>(v1->datos))[posicion];
 }
 
 void liberar(vectorP *v1)
@@ -124,9 +180,4 @@ void liberar(vectorP *v1)
 unsigned long tamano(vectorP *v1)
 {
     return (v1 == NULL || *v1 == NULL) ? 0 : (*v1)->tam;
-}
-
-unsigned long capacidad_vector(vectorP v1)
-{
-    return v1 == NULL ? 0 : v1->capacidad;
 }
