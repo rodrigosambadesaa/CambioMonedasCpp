@@ -61,6 +61,15 @@ def main():
         assert (root / "stock.txt").read_text(encoding="utf-8") == (
             "euro\n5\n5\n5\ndolar\n6\n6\n"
         ), "CSV calculations unexpectedly mutated inventory"
+        # Exercise the new standalone logger and the English range note.
+        diagnostic = root / "batch.log"
+        logged = subprocess.run(command + ["--lang", "en", "--log", str(diagnostic)],
+            input="mode,currency,amount,range\nx,euro,6,2\na,euro,6,invalid\na,invalid,6,2\n",
+            cwd=root, capture_output=True, text=True, timeout=30)
+        assert logged.returncode == 0, (logged.stdout, logged.stderr)
+        assert "invalid range" in logged.stdout, logged.stdout
+        records = diagnostic.read_text(encoding="utf-8").splitlines()
+        assert len(records) == 2 and "invalid mode" in records[0] and "currency not found" in records[1], records
         print(f"PASS: {len(CASES)} CSV rows, exact/range/mode contracts, untouched inventory")
 
 if __name__ == "__main__":
