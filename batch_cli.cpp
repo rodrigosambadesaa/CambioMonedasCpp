@@ -91,19 +91,19 @@ void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
             size_t dash = range.find('-'), value = 0;
             bool exact = range[0] == '=';
             if (exact && dash != std::string::npos) {
-                csv_row(out, {"", key, amount, "ERROR", "rango invalido"});
+                csv_row(out, {"", key, amount, "ERROR", english ? "invalid range" : "rango invalido"});
                 continue;
             }
             std::string first = range.substr(0, dash);
             if (exact) first.erase(first.begin());
             if (!nonnegative_size(first, value)) {
-                csv_row(out, {"", key, amount, "ERROR", "rango invalido"});
+                csv_row(out, {"", key, amount, "ERROR", english ? "invalid range" : "rango invalido"});
                 continue;
             }
             if (dash != std::string::npos) {
                 size_t upper = 0;
                 if (!nonnegative_size(range.substr(dash + 1), upper) || value > upper) {
-                    csv_row(out, {"", key, amount, "ERROR", "rango invalido"});
+                    csv_row(out, {"", key, amount, "ERROR", english ? "invalid range" : "rango invalido"});
                     continue;
                 }
                 min = value; max = upper;
@@ -122,6 +122,8 @@ void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
             details += denoms.at(key)[i] + ":" + result->pieces[i] + ";";
         csv_row(out, {"", key, amount, "OK total=" + result->total, details});
     }
+    if (in.bad()) throw std::runtime_error("No se pudo completar lectura CSV");
+    if (!out) throw std::runtime_error("No se pudo completar salida CSV");
 }
 
 void batch_process_files(const std::optional<std::string> &input,
