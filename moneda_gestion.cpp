@@ -75,12 +75,27 @@ static void recortar_fin_linea(char *texto)
 
 static int cargar_datos_moneda(const char *archivo, const char *nombreMoneda, int convertirMenosUnoACero, BigIntArray *resultado)
 {
-    FILE *fp = fopen(archivo, "r");
+    FILE *fp;
     char token[MAX_TOKEN];
     char valores[MAX_DENOMINACIONES][MAX_TOKEN];
     size_t cantidad = 0;
     int enSeccion = 0;
 
+    // The public loaders accept no null pointers and preserve the caller's
+    // previous array on failure. Retry transient Windows ledger replacement.
+    if (!archivo || !nombreMoneda || !*nombreMoneda || !resultado)
+        return 0;
+    fp = fopen(archivo, "r");
+#ifdef _WIN32
+    if (!fp && convertirMenosUnoACero && strcmp(archivo, "stock.txt") == 0)
+    {
+        for (int attempt = 0; attempt < 200 && !fp; ++attempt)
+        {
+            Sleep(10);
+            fp = fopen(archivo, "r");
+        }
+    }
+#endif
     if (fp == NULL)
         return 0;
 
@@ -106,12 +121,14 @@ static int cargar_datos_moneda(const char *archivo, const char *nombreMoneda, in
         cantidad++;
     }
 
+    const int read_failed = ferror(fp);
     fclose(fp);
 
-    if (!enSeccion || cantidad == 0)
+    if (read_failed || !enSeccion || cantidad == 0)
         return 0;
 
-    if (!bigint_array_create(resultado, cantidad))
+    BigIntArray replacement = {0};
+    if (!bigint_array_create(&replacement, cantidad))
         return 0;
 
     for (size_t i = 0; i < cantidad; i++)
@@ -119,18 +136,20 @@ static int cargar_datos_moneda(const char *archivo, const char *nombreMoneda, in
         BigInt tmp = {0};
         if (!bigint_init(&tmp, valores[i]))
         {
-            bigint_array_free(resultado);
+            bigint_array_free(&replacement);
             return 0;
         }
-        if (!bigint_array_set(resultado, i, &tmp))
+        if (!bigint_array_set(&replacement, i, &tmp))
         {
             bigint_free(&tmp);
-            bigint_array_free(resultado);
+            bigint_array_free(&replacement);
             return 0;
         }
         bigint_free(&tmp);
     }
 
+    bigint_array_free(resultado);
+    *resultado = replacement;
     return 1;
 }
 
@@ -142,6 +161,40 @@ int cargar_denominaciones_moneda(const char *nombreMoneda, BigIntArray *resultad
 int cargar_stock_moneda(const char *nombreMoneda, BigIntArray *resultado)
 {
     return cargar_datos_moneda("stock.txt", nombreMoneda, 1, resultado);
+}
+
+/* Native counterpart of the original C consistency API.
+ * The loaded arrays must have matching lengths and strictly descending,
+ * positive denominations; all stock values are normalized nonnegative BigInts.
+ */
+int validar_consistencia_moneda(const char *nombreMoneda)
+{
+    BigIntArray denom = {0};
+    BigIntArray stock = {0};
+    int ok = 0;
+
+    if (!nombreMoneda || !*nombreMoneda)
+        return 0;
+
+    if (!cargar_denominaciones_moneda(nombreMoneda, &denom) ||
+        !cargar_stock_moneda(nombreMoneda, &stock))
+        goto cleanup;
+
+    if (denom.len == 0 || denom.len != stock.len)
+        goto cleanup;
+
+    for (size_t i = 0; i < denom.len; ++i)
+    {
+        if (bigint_is_zero(&denom.items[i]) ||
+            (i != 0 && bigint_compare(&denom.items[i - 1], &denom.items[i]) <= 0))
+            goto cleanup;
+    }
+    ok = 1;
+
+cleanup:
+    bigint_array_free(&denom);
+    bigint_array_free(&stock);
+    return ok;
 }
 
 namespace {

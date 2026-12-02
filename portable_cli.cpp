@@ -114,22 +114,8 @@ Blocks read_blocks(const fs::path &path, bool stock = false) {
     return result;
 }
 
-bool less_decimal(std::string a, std::string b) {
-    a.erase(0, std::min(a.find_first_not_of('0'), a.size() - 1));
-    b.erase(0, std::min(b.find_first_not_of('0'), b.size() - 1));
-    return a.size() != b.size() ? a.size() < b.size() : a < b;
-}
-
 bool valid(const std::string &key, const Blocks &denoms, const Blocks &stocks) {
-    auto d = denoms.find(key), s = stocks.find(key);
-    if (d == denoms.end() || s == stocks.end() || d->second.empty() || d->second.size() != s->second.size())
-        return false;
-    const auto &values = d->second;
-    for (size_t i = 0; i < values.size(); ++i) {
-        if (!numeric(values[i]) || values[i] == "0" || !numeric(s->second[i])) return false;
-        if (i && !less_decimal(values[i], values[i - 1])) return false;
-    }
-    return true;
+    return valid_currency_blocks(key, denoms, stocks);
 }
 
 struct OwnedInt {
