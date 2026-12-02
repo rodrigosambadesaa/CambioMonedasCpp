@@ -66,6 +66,23 @@ def main():
             assert all(x >= 0 for x in s)
         print(f"Verified lossless stock JSON export for {len(actual)} currencies")
 
+        # Leading zeros are legal in inventory text, not in raw JSON numbers.
+        fixture = Path(temp) / "fixture"
+        fixture.mkdir()
+        (fixture / "monedas.txt").write_text("euro\n0005\n0001\nzero\n000\n", encoding="utf-8")
+        (fixture / "stock.txt").write_text("euro\n0009\n0000\nzero\n0001\n", encoding="utf-8")
+        command = [str(Path(part).resolve()) if Path(part).exists() else part
+                   for part in sys.argv[1:]]
+        exported = fixture / "result.json"
+        result = subprocess.run([*command, "--export-stock-json", str(exported)],
+                                cwd=fixture, capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        normalized = json.loads(exported.read_text(encoding="utf-8"))
+        assert normalized == {"monedas": [
+            {"nombre": "euro", "denominaciones": ["5", "1"], "stock": [9, 0]}
+        ]}, normalized
+
+
 
 if __name__ == "__main__":
     main()
