@@ -973,8 +973,30 @@ static void test_nearest_minimum_prefers_fewest_feasible()
     bigint_array_free(&out);bigint_free(&covered);bigint_free(&amount);bigint_array_free(&denom);
 }
 
+static void test_bigint_destination_contract(void)
+{
+    BigInt a = {0}, b = {0}, q = {0}, r = {0};
+    check_int(bigint_init(&a, "99999999999999999999"), "init a");
+    check_int(bigint_init(&b, "99999999999999999999"), "init b");
+    check_int(bigint_init(&q, "777"), "init q");
+    check_int(bigint_init(&r, "888"), "init r");
+    check_int(!bigint_divmod(&a, &b, &q, &q), "reject identical division destinations");
+    check_int(q.digits && strcmp(q.digits, "777") == 0, "rejected division preserves output");
+    check_int(bigint_multiply(&a, &b, &a), "multiply with aliased destination");
+    check_int(a.digits && strcmp(a.digits, "9999999999999999999800000000000000000001") == 0,
+              "long carry chain and aliasing");
+    check_int(bigint_divmod(&a, &b, &a, &r), "divide with aliased input");
+    check_int(a.digits && strcmp(a.digits, "99999999999999999999") == 0, "aliased quotient");
+    check_int(r.digits && strcmp(r.digits, "0") == 0, "aliased division remainder");
+    bigint_free(&a);
+    bigint_free(&b);
+    bigint_free(&q);
+    bigint_free(&r);
+}
+
 int main(void)
 {
+    test_bigint_destination_contract();
     test_nearest_minimum_prefers_fewest_feasible();
     test_exact_minimum_residue_and_scaled();
     test_nearest_minimum_large_residue();

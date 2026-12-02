@@ -24,6 +24,8 @@ int bigint_is_zero(const BigInt *n);
 int bigint_add(const BigInt *a, const BigInt *b, BigInt *out);
 int bigint_subtract(const BigInt *a, const BigInt *b, BigInt *out);
 int bigint_multiply(const BigInt *a, const BigInt *b, BigInt *out);
+/* Quotient and remainder must be distinct initialized destinations.
+ * Either may alias an input; on failure both destinations are preserved. */
 int bigint_divmod(const BigInt *a, const BigInt *b, BigInt *quotient, BigInt *remainder);
 
 int bigint_array_create(BigIntArray *arr, size_t len);
