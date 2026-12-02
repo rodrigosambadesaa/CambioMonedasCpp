@@ -13,7 +13,7 @@
 
 #include "portable_cli.h"
 #include "server_http.h"
-#include "csv_io.h"
+#include "batch_cli.h"
 #include "json_io.h"
 #include "gui_launcher.h"
 #include "exchange_api.h"
@@ -51,7 +51,7 @@ extern char **environ;
 namespace fs = std::filesystem;
 namespace {
 
-using Blocks = std::map<std::string, std::vector<std::string>>;
+using Blocks = BatchBlocks;
 
 bool numeric(const std::string &s) {
     return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c){return std::isdigit(c) != 0;});
@@ -183,11 +183,6 @@ std::string decimal_multiply(const std::string &a, const std::string &b) {
     return std::string(product.value.digits);
 }
 
-struct Outcome {
-    std::vector<std::string> pieces;
-    std::string total;
-};
-
 std::optional<Outcome> calculate(const std::string &amount, const std::string &key,
                                  bool use_stock, std::optional<size_t> min,
                                  std::optional<size_t> max, const Blocks &denoms, const Blocks &stocks) {
@@ -216,32 +211,6 @@ std::optional<Outcome> calculate(const std::string &amount, const std::string &k
         output.total = decimal_add(output.total, number);
     }
     return output;
-}
-
-std::string trim(std::string input) {
-    const auto start = input.find_first_not_of(" \r\n\t");
-    if (start == std::string::npos) return "";
-    const auto end = input.find_last_not_of(" \r\n\t");
-    return input.substr(start, end - start + 1);
-}
-
-std::vector<std::string> split(const std::string &line, char delim) {
-    std::vector<std::string> result;
-    std::istringstream stream(line);
-    std::string item;
-    while (std::getline(stream, item, delim)) result.push_back(trim(item));
-    return result;
-}
-
-bool nonnegative_size(const std::string &s, size_t &value) {
-    if (!numeric(s)) return false;
-    try {
-        size_t used = 0;
-        unsigned long long n = std::stoull(s, &used);
-        if (used != s.size() || n > std::numeric_limits<size_t>::max()) return false;
-        value = static_cast<size_t>(n);
-        return true;
-    } catch (...) { return false; }
 }
 
 // Export destinations must never overwrite operational data, even through
@@ -316,77 +285,6 @@ void publish_export_atomically(const std::string &destination, Writer writer)
 }
 
 
-void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
-                   bool english, const Blocks &denoms, const Blocks &stocks) {
-    csv_row(out, english ? std::vector<std::string>{"mode","currency","amount","result","note"}
-                        : std::vector<std::string>{"modo","moneda","monto","resultado","nota"});
-    std::string line;
-    size_t line_number = 0;
-    while (std::getline(in, line)) {
-        ++line_number;
-        auto row = split(line, ',');
-        if (row.empty() || trim(line).empty()) continue;
-        if (line_number == 1 && (lowercase(row[0]) == "mode" || lowercase(row[0]) == "modo")) continue;
-        auto field = [&](size_t index, const std::string &fallback) {
-            return index < row.size() ? row[index] : fallback;
-        };
-        std::string mode = lowercase(field(0, "a")), key = currency(field(1, ""));
-        if (mode.empty()) mode = "a";
-        std::string amount = field(2, "0");
-        if (!numeric(amount)) {
-            csv_row(out, {"", "", amount, "ERROR", english ? "invalid amount" : "monto invalido"});
-            if (log) *log << "invalid amount at line " << line_number << '\n';
-            continue;
-        }
-        if (mode != "a" && mode != "b" && mode != "c") {
-            csv_row(out, {"", "", amount, "ERROR", english ? "invalid mode" : "modo invalido"});
-            if (log) *log << "invalid mode at line " << line_number << '\n';
-            continue;
-        }
-        if (!valid(key, denoms, stocks)) {
-            csv_row(out, {"", "", amount, "ERROR", english ? "currency not found" : "moneda no encontrada"});
-            if (log) *log << "currency not found: " << key << '\n';
-            continue;
-        }
-        std::optional<size_t> min, max;
-        std::string range = field(3, "");
-        if (!range.empty()) {
-            size_t dash = range.find('-'), value = 0;
-            bool exact = range[0] == '=';
-            if (exact && dash != std::string::npos) {
-                csv_row(out, {"", key, amount, "ERROR", "rango invalido"});
-                continue;
-            }
-            std::string first = range.substr(0, dash);
-            if (exact) first.erase(first.begin());
-            if (!nonnegative_size(first, value)) {
-                csv_row(out, {"", key, amount, "ERROR", "rango invalido"});
-                continue;
-            }
-            if (dash != std::string::npos) {
-                size_t upper = 0;
-                if (!nonnegative_size(range.substr(dash + 1), upper) || value > upper) {
-                    csv_row(out, {"", key, amount, "ERROR", "rango invalido"});
-                    continue;
-                }
-                min = value; max = upper;
-            } else {
-                max = value;
-                if (range[0] == '=') min = value;
-            }
-        }
-        auto result = calculate(amount, key, mode == "b" || mode == "c", min, max, denoms, stocks);
-        if (!result) {
-            csv_row(out, {"", key, amount, "NO", english ? "no solution" : "sin solucion"});
-            continue;
-        }
-        std::string details;
-        for (size_t i = 0; i < result->pieces.size() && i < 8; ++i)
-            details += denoms.at(key)[i] + ":" + result->pieces[i] + ";";
-        csv_row(out, {"", key, amount, "OK total=" + result->total, details});
-    }
-}
-
 void export_report(std::ostream &out, const Blocks &denoms, const Blocks &stocks) {
     out << "REPORTE GLOBAL DE INVENTARIO\n";
     for (const auto &[name, d] : denoms) {
@@ -457,7 +355,8 @@ int run_portable_cli(int argc, char **argv) {
                     std::ostringstream out;
                     Blocks denominations = read_blocks("monedas.txt");
                     Blocks stocks = read_blocks("stock.txt", true);
-                    process_batch(csv, out, nullptr, false, denominations, stocks);
+                    process_batch(csv, out, nullptr, false, denominations, stocks,
+                                  {currency, valid, calculate});
                     return out.str();
                 },
                 [] {
@@ -588,55 +487,11 @@ int run_portable_cli(int argc, char **argv) {
 
         auto input = flag_value(args, "--input");
         if (input || has(args, "--stream") || has(args, "--docker")) {
-            std::unique_ptr<std::ifstream> in;
-            std::unique_ptr<std::ofstream> out, log;
-            auto outputPath=flag_value(args,"--output");
-            auto logPath=flag_value(args,"--log");
-            auto sameBatchFile=[](const std::string &a,const std::string &b) {
-                std::error_code error;
-                auto left=fs::absolute(a,error).lexically_normal();
-                if(error) return false;
-                auto right=fs::absolute(b,error).lexically_normal();
-                if(error) return false;
-                if(left==right) return true;
-                return fs::equivalent(a,b,error);
-            };
-            auto touchesProtectedData=[&](const std::optional<std::string> &path) {
-                if(!path) return false;
-                for(const auto &protectedFile: {
-                    "stock.txt", "monedas.txt", "historial.txt", "stock.txt.lock"
-                }) if(sameBatchFile(*path, protectedFile)) return true;
-                return false;
-            };
-            if(touchesProtectedData(outputPath) ||
-               touchesProtectedData(logPath) ||
-               (input && outputPath && sameBatchFile(*input,*outputPath)) ||
-               (input && logPath && sameBatchFile(*input,*logPath)) ||
-               (outputPath && logPath && sameBatchFile(*outputPath,*logPath)))
-                throw std::invalid_argument(
-                    "Entrada, salida o registro CSV usan una ruta protegida o compartida.");
-            if (input) {
-                in = std::make_unique<std::ifstream>(*input);
-                if (!*in) throw std::runtime_error("No se pudo leer " + *input);
-            }
-            if (auto path = flag_value(args, "--output")) {
-                if (input) {
-                    std::error_code error;
-                    if (fs::equivalent(*input, *path, error))
-                        throw std::invalid_argument(
-                            "Entrada y salida CSV apuntan al mismo archivo; no se sobrescribe.");
-                }
-                out = std::make_unique<std::ofstream>(*path);
-                if (!*out) throw std::runtime_error("No se pudo escribir " + *path);
-            }
-            if (auto path = flag_value(args, "--log")) {
-                log = std::make_unique<std::ofstream>(*path, std::ios::app);
-                if (!*log) throw std::runtime_error("No se pudo escribir log");
-            }
+            const auto outputPath = flag_value(args, "--output");
+            const auto logPath = flag_value(args, "--log");
             const bool english = flag_value(args, "--lang").value_or("") == "en";
-            process_batch(in ? static_cast<std::istream&>(*in) : std::cin,
-                          out ? static_cast<std::ostream&>(*out) : std::cout, log.get(),
-                          english, denoms, stocks);
+            batch_process_files(input, outputPath, logPath, english, denoms, stocks,
+                                {currency, valid, calculate});
             return 0;
         }
         auto it = std::find(args.begin(), args.end(), "--convert");
