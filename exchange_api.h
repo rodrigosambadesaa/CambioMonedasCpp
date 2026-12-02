@@ -11,6 +11,7 @@ std::optional<std::string> fetch_reference_rate(const std::string &from_iso,
 // The CLI passes its already normalized currency name.
 std::string iso_code(const std::string &name);
 struct DecimalRate { std::string numerator, denominator, printable; };
-DecimalRate parse_decimal_rate(std::string digits);
+// Scientific notation is permitted only for remote provider responses.
+DecimalRate parse_decimal_rate(std::string digits, bool allow_exponent = false);
 DecimalRate read_stub_rate(const std::string &from, const std::string &to);
 std::string convert_cents(const std::string &amount, const DecimalRate &rate);

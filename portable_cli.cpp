@@ -504,7 +504,7 @@ int run_portable_cli(int argc, char **argv) {
             const bool force_stub=configured && std::string(configured)=="stub";
             auto remote=force_stub ? std::optional<std::string>() :
                                   fetch_reference_rate(from_iso, to_iso);
-            DecimalRate rate=remote ? parse_decimal_rate(*remote) :
+            DecimalRate rate=remote ? parse_decimal_rate(*remote, true) :
                                      read_stub_rate(from_iso,to_iso);
             std::string destination=convert_cents(args[index + 3],rate);
             auto outcome = calculate(destination, to, has(args, "--convert-stock"),

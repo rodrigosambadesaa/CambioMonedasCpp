@@ -158,7 +158,7 @@ std::optional<std::string> parse_rate(const std::string &json,
             !base->second.quoted || !quote->second.quoted || rate->second.quoted ||
             base->second.text != from || quote->second.text != to)
             return std::nullopt;
-        (void)parse_decimal_rate(rate->second.text);
+        (void)parse_decimal_rate(rate->second.text, true);
         return rate->second.text;
     } catch (const std::exception &) {
         return std::nullopt;
@@ -229,18 +229,67 @@ std::string iso_code(const std::string &name) {
 
 
 
-DecimalRate parse_decimal_rate(std::string digits) {
-    std::string printable=digits;
-    if (digits.empty() || digits.front()=='.' || digits.back()=='.')
+DecimalRate parse_decimal_rate(std::string text, bool allow_exponent)
+{
+    if (text.empty() || text.size() > (allow_exponent ? 128u : 120u))
+        throw std::runtime_error("Tasa invalida o demasiado precisa");
+
+    // Preserve the literal separately from its exact rational representation.
+    std::size_t position = 0;
+    std::string digits;
+    auto digit = [](char ch) { return ch >= '0' && ch <= '9'; };
+    while (position < text.size() && digit(text[position]))
+        digits.push_back(text[position++]);
+    if (digits.empty())
         throw std::runtime_error("Tasa invalida");
-    std::size_t dot=digits.find('.');
-    std::size_t scale=(dot==std::string::npos) ? 0 : digits.size()-dot-1;
-    if (scale > 120 || digits.size() > 120) throw std::runtime_error("Tasa demasiado precisa");
-    if (dot!=std::string::npos) digits.erase(dot,1);
-    if (!numeric(digits) || std::all_of(digits.begin(),digits.end(),[](char c){return c=='0';}))
+
+    int fractional = 0;
+    if (position < text.size() && text[position] == '.')
+    {
+        ++position;
+        while (position < text.size() && digit(text[position]))
+        {
+            digits.push_back(text[position++]);
+            ++fractional;
+        }
+        if (fractional == 0)
+            throw std::runtime_error("Tasa invalida");
+    }
+
+    int exponent = 0;
+    if (allow_exponent && position < text.size() &&
+        (text[position] == 'e' || text[position] == 'E'))
+    {
+        ++position;
+        bool negative = false;
+        if (position < text.size() && (text[position] == '+' || text[position] == '-'))
+            negative = text[position++] == '-';
+        const auto begin = position;
+        while (position < text.size() && digit(text[position]))
+        {
+            exponent = exponent * 10 + (text[position++] - '0');
+            // Bound before the next iteration, including hostile long exponents.
+            if (exponent > 200)
+                throw std::runtime_error("Tasa invalida: exponente excesivo");
+        }
+        if (position == begin)
+            throw std::runtime_error("Tasa invalida: exponente ausente");
+        if (negative) exponent = -exponent;
+    }
+
+    int scale = fractional - exponent;
+    if (position != text.size() || digits.size() > 120 || scale < -200 || scale > 200 ||
+        std::all_of(digits.begin(), digits.end(), [](char ch) { return ch == '0'; }))
         throw std::runtime_error("Tasa invalida: cero o formato incorrecto");
-    return {digits, "1"+std::string(scale,'0'), printable};
+
+    if (scale < 0)
+    {
+        digits.append(static_cast<std::size_t>(-scale), '0');
+        scale = 0;
+    }
+    return {digits, "1" + std::string(static_cast<std::size_t>(scale), '0'), text};
 }
+
 DecimalRate read_stub_rate(const std::string &from, const std::string &to) {
     if (!iso(from) || !iso(to)) throw std::invalid_argument("Codigo ISO invalido");
     if (from==to) return {"1","1","1"};
