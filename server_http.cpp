@@ -9,6 +9,7 @@
 #include <unistd.h>
 #endif
 #include "server_http.h"
+#include "http_request_parser.h"
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
@@ -29,18 +30,6 @@ namespace {
 
 bool numeric(const std::string &s) {
     return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c){return std::isdigit(c) != 0;});
-}
-
-std::string lowercase(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c){return static_cast<char>(std::tolower(c));});
-    return s;
-}
-
-std::string trim(std::string input) {
-    const auto start = input.find_first_not_of(" \r\n\t");
-    if (start == std::string::npos) return "";
-    const auto end = input.find_last_not_of(" \r\n\t");
-    return input.substr(start, end - start + 1);
 }
 
 bool nonnegative_size(const std::string &s, size_t &value) {
@@ -156,49 +145,26 @@ void handle_http(HttpSocket client, std::size_t io_timeout_ms,
         send_http(client, 431, "Request Header Fields Too Large", "text/plain", "Headers Too Large");
         return;
     }
-    std::istringstream input(request.substr(0, header_end + 2));
-    std::string method, path, protocol, first_line;
-    if (!std::getline(input, first_line)) return;
-    {
-        std::istringstream first(first_line);
-        first >> method >> path >> protocol;
+    HttpRequestHeader parsed{};
+    const int framing = http_parse_request(request.data(), header_end + 4, kMaxBody, &parsed);
+    if (framing) {
+        const char *reason = framing == 413 ? "Payload Too Large" :
+                             framing == 411 ? "Length Required" : "Bad Request";
+        send_http(client, framing, reason, "text/plain", reason);
+        return;
     }
-    std::string line;
-    std::optional<std::size_t> content_length;
-    while (std::getline(input, line)) {
-        auto colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::string name = lowercase(trim(line.substr(0, colon)));
-        // Match the C reference: reject ambiguous framing, even identical lengths.
-        if (name == "transfer-encoding") {
-            send_http(client, 400, "Bad Request", "text/plain", "Unsupported Transfer-Encoding");
-            return;
-        }
-        if (name == "content-length") {
-            std::size_t parsed = 0;
-            if (content_length.has_value() || !nonnegative_size(trim(line.substr(colon + 1)), parsed)) {
-                send_http(client, 400, "Bad Request", "text/plain", "Invalid Content-Length");
-                return;
-            }
-            content_length = parsed;
-        }
-    }
+    const std::string method(parsed.method), path(parsed.path);
+    const std::size_t content_length = parsed.content_length;
     if (method == "POST" && path == "/batch") {
-        if (!content_length) {
-            send_http(client, 411, "Length Required", "text/plain", "Length Required"); return;
-        }
-        if (*content_length > kMaxBody) {
-            send_http(client, 413, "Payload Too Large", "text/plain", "Payload Too Large"); return;
-        }
         std::size_t start = header_end + 4;
-        while (request.size() < start + *content_length) {
+        while (request.size() < start + content_length) {
             int n = recv_http_deadline(client, buffer,
                                    static_cast<int>(sizeof(buffer)), deadline, io_timeout_ms);
             if (n <= 0) return;
             request.append(buffer, static_cast<std::size_t>(n));
         }
         send_http(client, 200, "OK", "text/csv; charset=utf-8",
-                  batch(request.substr(start, *content_length)));
+                  batch(request.substr(start, content_length)));
         return;
     }
     if (method == "GET" && path == "/health") {
