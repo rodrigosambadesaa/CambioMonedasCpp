@@ -154,7 +154,7 @@ jobs:
       - name: Build GUI (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 gui_window.cpp exchange_api.cpp progvoraz_locale.cpp moneda_gestion.cpp bigint.cpp vector_dinamico.cpp algoritmo_cambio.cpp -o progvoraz_gui.exe -mwindows
+        run: g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 gui_window.cpp exchange_api.cpp progvoraz_locale.cpp portable_cli.cpp batch_cli.cpp logger.cpp server_http.cpp gui_launcher.cpp csv_io.cpp json_io.cpp moneda_gestion.cpp bigint.cpp vector_dinamico.cpp algoritmo_cambio.cpp -o progvoraz_gui.exe -mwindows -lws2_32
 
       - name: Unit tests + batch (Windows)
         if: runner.os == 'Windows'

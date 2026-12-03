@@ -9,6 +9,9 @@
 #include "algoritmo_cambio.h"
 #include "exchange_api.h"
 #include "progvoraz_locale.h"
+#include "portable_cli.h"
+#include <fstream>
+#include <deque>
 #include <stdexcept>
 #include <string>
 #include <limits>
@@ -45,6 +48,11 @@
 #define ID_EDIT_FX_AMOUNT 1025
 #define ID_CHECK_FX_STOCK 1026
 #define ID_BTN_FX 1027
+#define ID_BTN_HISTORY 1028
+#define ID_BTN_SNAPSHOT 1029
+#define ID_BTN_RESTORE 1030
+#define ID_BTN_REPORT 1031
+#define ID_BTN_JSON 1032
 
 static HWND g_comboMoneda;
 static HWND g_listStock;
@@ -793,6 +801,86 @@ static void convert_currency()
     }
 }
 
+// Read only the last 100 entries. Avoid constructing a list proportional to
+// the size of the audit file and preserve the original chronological order.
+static void show_history()
+{
+    std::ifstream input("historial.txt");
+    std::deque<std::string> entries;
+    std::string line;
+    while (std::getline(input, line))
+    {
+        if (entries.size() == 100)
+            entries.pop_front();
+        entries.push_back(line);
+    }
+    limpiar_resultado_cambio();
+    int width = 0;
+    if (input.bad())
+        add_result("No se pudo leer completamente el historial.", width);
+    if (entries.empty())
+        add_result("No hay transacciones registradas.", width);
+    else
+        for (const auto &entry : entries)
+            add_result(entry, width);
+    ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+}
+
+// Delegate to the existing protected CLI operations in-process. No shell
+// invocation or alternate file-write implementation is needed.
+static void run_global_operation(int id)
+{
+    const char *flag = nullptr;
+    const char *path = nullptr;
+    switch (id)
+    {
+    case ID_BTN_SNAPSHOT:
+        flag = "--snapshot-stock";
+        path = "stock_snapshot.txt";
+        break;
+    case ID_BTN_RESTORE:
+        if (MessageBoxA(NULL, "Restaurar el inventario desde el snapshot?",
+                        "Restaurar", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES)
+            return;
+        flag = "--restore-stock";
+        path = "stock_snapshot.txt";
+        break;
+    case ID_BTN_REPORT:
+        flag = "--export-report";
+        path = "reporte_global.txt";
+        break;
+    case ID_BTN_JSON:
+        flag = "--export-stock-json";
+        path = "stock_out.json";
+        break;
+    default:
+        return;
+    }
+
+    std::string program("progvoraz_gui"), option(flag), destination(path);
+    char *args[] = {program.data(), option.data(), destination.data(), nullptr};
+    if (run_portable_cli(3, args) != 0)
+    {
+        mostrar_error("Operacion rechazada", "No se pudo completar la operacion. El archivo protegido no se ha sobrescrito.");
+        return;
+    }
+
+    if (id == ID_BTN_RESTORE && g_monedaActiva >= 0)
+    {
+        if (!cargar_moneda_seleccionada())
+        {
+            liberar_datos_moneda();
+            refrescar_lista_stock();
+            mostrar_error("Restaurar", "Snapshot restaurado, pero no se pudo recargar la moneda.");
+            return;
+        }
+    }
+    limpiar_resultado_cambio();
+    int width = 0;
+    add_result(std::string(id == ID_BTN_RESTORE ? "Stock restaurado: " : "Archivo generado: ") + path, width);
+    ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+}
+
 static void crear_controles(HWND hwnd)
 {
     CreateWindowA("STATIC", "Panel Principal", WS_CHILD | WS_VISIBLE | SS_LEFT,
@@ -904,6 +992,16 @@ static void crear_controles(HWND hwnd)
                                    485, 677, 175, 24, hwnd, (HMENU)ID_CHECK_FX_STOCK, NULL, NULL);
     CreateWindowA("BUTTON", "Convertir", WS_CHILD | WS_VISIBLE, 665, 675, 160, 30,
                   hwnd, (HMENU)ID_BTN_FX, NULL, NULL);
+    CreateWindowA("BUTTON", "Historial", WS_CHILD | WS_VISIBLE,
+                  20, 715, 145, 30, hwnd, (HMENU)ID_BTN_HISTORY, NULL, NULL);
+    CreateWindowA("BUTTON", "Snapshot", WS_CHILD | WS_VISIBLE,
+                  180, 715, 145, 30, hwnd, (HMENU)ID_BTN_SNAPSHOT, NULL, NULL);
+    CreateWindowA("BUTTON", "Restaurar", WS_CHILD | WS_VISIBLE,
+                  340, 715, 145, 30, hwnd, (HMENU)ID_BTN_RESTORE, NULL, NULL);
+    CreateWindowA("BUTTON", "Informe", WS_CHILD | WS_VISIBLE,
+                  500, 715, 145, 30, hwnd, (HMENU)ID_BTN_REPORT, NULL, NULL);
+    CreateWindowA("BUTTON", "Exportar JSON", WS_CHILD | WS_VISIBLE,
+                  660, 715, 165, 30, hwnd, (HMENU)ID_BTN_JSON, NULL, NULL);
     configurar_modo_stock(1);
 }
 
@@ -966,6 +1064,16 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
             return 0;
         }
 
+        if (id == ID_BTN_HISTORY)
+        {
+            show_history();
+            return 0;
+        }
+        if (id >= ID_BTN_SNAPSHOT && id <= ID_BTN_JSON)
+        {
+            run_global_operation(id);
+            return 0;
+        }
         if (id == ID_BTN_FX)
         {
             convert_currency();
@@ -1045,7 +1153,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     hwnd = CreateWindowA("ProgVorazGUI", "ProgVoraz - Interfaz Grafica",
                          WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX,
-                         CW_USEDEFAULT, CW_USEDEFAULT, 865, 765,
+                         CW_USEDEFAULT, CW_USEDEFAULT, 865, 805,
                          NULL, NULL, hInstance, NULL);
 
     if (hwnd == NULL)
