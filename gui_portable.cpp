@@ -9,6 +9,7 @@
 #include "algoritmo_cambio.h"
 #include "progvoraz_locale.h"
 #include "exchange_api.h"
+#include "portable_cli.h"
 #include <fstream>
 #include <stdexcept>
 #include <iostream>
@@ -385,6 +386,52 @@ bool convert_currency()
     return true;
 }
 
+// The noninteractive CLI already implements protected destinations, staged
+// atomic exports and validated restore. Invoke its in-process entry point with
+// fixed arguments rather than duplicating that logic or invoking a shell.
+bool global_operation(const char *action)
+{
+    const char *flag = nullptr;
+    const char *path = nullptr;
+    bool restoring = false;
+    if (progvoraz_cmd_is_snapshot(action))
+    {
+        flag = "--snapshot-stock";
+        path = "stock_snapshot.txt";
+    }
+    else if (progvoraz_cmd_is_restore(action))
+    {
+        flag = "--restore-stock";
+        path = "stock_snapshot.txt";
+        restoring = true;
+        std::string confirm;
+        if (!read_text(tr("Confirmar restauracion (s/n): ", "Confirm restore (y/n): "), confirm) ||
+            (confirm != "s" && confirm != "S" && confirm != "y" && confirm != "Y"))
+            return true;
+    }
+    else if (progvoraz_cmd_is_report(action))
+    {
+        flag = "--export-report";
+        path = "reporte_global.txt";
+    }
+    else if (progvoraz_cmd_is_json(action))
+    {
+        flag = "--export-stock-json";
+        path = "stock_out.json";
+    }
+    else
+        return false;
+
+    std::string program("progvoraz_gui"), option(flag), destination(path);
+    char *args[] = {program.data(), option.data(), destination.data(), nullptr};
+    if (run_portable_cli(3, args) == 0)
+        printf("%s: %s\n", restoring ? tr("Stock restaurado", "Stock restored")
+                                    : tr("Archivo generado", "File generated"), path);
+    else
+        printf("%s\n", tr("Operacion rechazada.", "Operation rejected."));
+    return true;
+}
+
 void show_history()
 {
     std::ifstream history("historial.txt");
@@ -546,6 +593,8 @@ int main(void)
         a_minusculas(cmd);
         if (progvoraz_cmd_is_exit(cmd))
             break;
+        if (global_operation(cmd))
+            continue;
 
         {
             char *fin;
@@ -588,8 +637,8 @@ int main(void)
             int esSuma;
 
             imprimir_panel(monedas[idxMoneda], &denom, &stock);
-            printf("%s", tr("Accion (calcular/limite/especifico/convertir/historial/resumen/modo/anadir/quitar/volver/salir): ",
-                            "Action (calculate/limit/specific/convert/history/summary/mode/add/remove/back/exit): "));
+            printf("%s", tr("Accion (calcular/limite/especifico/convertir/historial/resumen/snapshot/restaurar/reporte/json/modo/anadir/quitar/volver/salir): ",
+                            "Action (calculate/limit/specific/convert/history/summary/snapshot/restore/report/json/mode/add/remove/back/exit): "));
             if (!leer_linea(accion, sizeof(accion)))
             {
                 bigint_free(&delta);
@@ -636,6 +685,16 @@ int main(void)
             {
                 if (!calculate_change(monedas[idxMoneda], denom, stock, limited,
                                       progvoraz_cmd_is_limit(accion)))
+                    break;
+                continue;
+            }
+
+            if (global_operation(accion))
+            {
+                // A successful restore can change all quantities. Never
+                // render an outdated or dimensionally inconsistent snapshot.
+                if (!cargar_stock_moneda(monedas[idxMoneda], &stock) ||
+                    stock.len != denom.len)
                     break;
                 continue;
             }

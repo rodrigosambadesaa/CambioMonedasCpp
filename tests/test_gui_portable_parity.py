@@ -54,4 +54,18 @@ with tempfile.TemporaryDirectory(prefix="portable-gui-parity-") as directory:
     converted = run(f"euro\nconvertir\neuro\n{amount}\ndolar\nn\nsalir\n")
     assert f"Destino={amount+1}" in converted, converted
     assert (root / "stock.txt").read_bytes() == before
+    import json
+    exported = run("snapshot\nreporte\njson\nsalir\n")
+    assert "Archivo generado: stock_snapshot.txt" in exported, exported
+    assert (root / "stock_snapshot.txt").read_bytes() == before
+    assert json.loads((root / "stock_out.json").read_text())["monedas"]
+    assert (root / "reporte_global.txt").stat().st_size > 0
+    run("euro\ncalcular\n1\ns\nsalir\n")
+    changed = (root / "stock.txt").read_bytes()
+    assert changed != before
+    run("restaurar\nn\nsalir\n")
+    assert (root / "stock.txt").read_bytes() == changed
+    restored = run("restaurar\ns\nsalir\n")
+    assert "Stock restaurado" in restored, restored
+    assert (root / "stock.txt").read_text().split() == before.decode().split()
     print("PASS: portable GUI exact, nearest, range, unlimited and transaction")
