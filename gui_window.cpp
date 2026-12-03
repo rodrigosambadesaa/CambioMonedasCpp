@@ -7,6 +7,9 @@
 #include "bigint.h"
 #include "moneda_gestion.h"
 #include "algoritmo_cambio.h"
+#include "exchange_api.h"
+#include "progvoraz_locale.h"
+#include <stdexcept>
 #include <string>
 #include <limits>
 #include <vector>
@@ -38,6 +41,10 @@
 #define ID_EDIT_BATCH 1021
 #define ID_BTN_BATCH_ADD 1022
 #define ID_BTN_BATCH_REMOVE 1023
+#define ID_EDIT_FX_FROM 1024
+#define ID_EDIT_FX_AMOUNT 1025
+#define ID_CHECK_FX_STOCK 1026
+#define ID_BTN_FX 1027
 
 static HWND g_comboMoneda;
 static HWND g_listStock;
@@ -60,6 +67,9 @@ static HWND g_editReturned;
 static HWND g_editBatch;
 static HWND g_btnBatchAdd;
 static HWND g_btnBatchRemove;
+static HWND g_editFxFrom;
+static HWND g_editFxAmount;
+static HWND g_checkFxStock;
 
 static char g_monedas[MAX_MONEDAS][MAX_NOMBRE];
 static int g_monedasCount = 0;
@@ -719,6 +729,70 @@ static void apply_batch(bool add)
     SetWindowTextA(g_editBatch, "");
 }
 
+// Currency conversion is a preview, never a stock transaction. Use the same
+// exact decimal engine and offline fallback as the command-line interface.
+static void convert_currency()
+{
+    if (g_monedaActiva < 0 || !denominations_unchanged())
+    {
+        mostrar_error("Conversion", "Carga o recarga la moneda destino.");
+        return;
+    }
+
+    try
+    {
+        const std::string source_key = progvoraz_map_currency_key(read_edit(g_editFxFrom).c_str());
+        const std::string source = iso_code(source_key);
+        const std::string target = iso_code(g_monedas[g_monedaActiva]);
+        const std::string amount = read_edit(g_editFxAmount);
+        if (!es_numero(amount.c_str()) || source.empty() || target.empty())
+            throw std::invalid_argument("Moneda o monto invalido");
+
+        const char *mode = getenv("PROGVORAZ_EXCHANGE_SOURCE");
+        std::optional<std::string> remote;
+        if (!mode || strcmp(mode, "stub") != 0)
+            remote = fetch_reference_rate(source, target);
+        const DecimalRate rate = remote ? parse_decimal_rate(*remote, true)
+                                        : read_stub_rate(source, target);
+        const std::string converted = convert_cents(amount, rate);
+        OwnedNumber destination;
+        OwnedArray stock, solution;
+        if (!bigint_init(&destination.value, converted.c_str()))
+            throw std::runtime_error("Monto convertido invalido");
+
+        const bool limited = SendMessageA(g_checkFxStock, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        int solved;
+        if (limited)
+        {
+            if (!cargar_stock_moneda(g_monedas[g_monedaActiva], &stock.value) ||
+                stock.value.len != g_denom.len)
+                throw std::runtime_error("Inventario destino invalido");
+            solved = calcular_cambio_optimo_stock(&destination.value, &g_denom, &stock.value, &solution.value);
+        }
+        else
+            solved = calcular_cambio_optimo(&destination.value, &g_denom, &solution.value);
+
+        limpiar_resultado_cambio();
+        int width = 0;
+        add_result("Origen: " + source + " " + amount + " c", width);
+        add_result("Destino: " + target + " " + converted + " c", width);
+        add_result("Tasa exacta: " + rate.printable, width);
+        if (!solved)
+            add_result("Sin descomposicion exacta en moneda destino.", width);
+        else
+            for (size_t index = 0; index < solution.value.len; ++index)
+                if (!bigint_is_zero(&solution.value.items[index]))
+                    add_result(std::string(g_denom.items[index].digits) + " c -> " +
+                               solution.value.items[index].digits, width);
+        add_result("Conversion informativa: stock sin cambios.", width);
+        ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+    }
+    catch (const std::exception &error)
+    {
+        mostrar_error("Conversion", error.what());
+    }
+}
+
 static void crear_controles(HWND hwnd)
 {
     CreateWindowA("STATIC", "Panel Principal", WS_CHILD | WS_VISIBLE | SS_LEFT,
@@ -818,6 +892,18 @@ static void crear_controles(HWND hwnd)
                                   485, 585, 160, 30, hwnd, (HMENU)ID_BTN_BATCH_ADD, NULL, NULL);
     g_btnBatchRemove = CreateWindowA("BUTTON", "Quitar lote", WS_CHILD | WS_VISIBLE,
                                      665, 585, 160, 30, hwnd, (HMENU)ID_BTN_BATCH_REMOVE, NULL, NULL);
+    CreateWindowA("STATIC", "Conversion de divisas (destino: moneda cargada)", WS_CHILD | WS_VISIBLE,
+                  20, 650, 435, 20, hwnd, NULL, NULL, NULL);
+    CreateWindowA("STATIC", "Origen:", WS_CHILD | WS_VISIBLE, 20, 680, 60, 20, hwnd, NULL, NULL, NULL);
+    g_editFxFrom = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                                85, 677, 110, 24, hwnd, (HMENU)ID_EDIT_FX_FROM, NULL, NULL);
+    CreateWindowA("STATIC", "Centimos:", WS_CHILD | WS_VISIBLE, 205, 680, 70, 20, hwnd, NULL, NULL, NULL);
+    g_editFxAmount = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                                  280, 677, 180, 24, hwnd, (HMENU)ID_EDIT_FX_AMOUNT, NULL, NULL);
+    g_checkFxStock = CreateWindowA("BUTTON", "Usar stock destino", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                                   485, 677, 175, 24, hwnd, (HMENU)ID_CHECK_FX_STOCK, NULL, NULL);
+    CreateWindowA("BUTTON", "Convertir", WS_CHILD | WS_VISIBLE, 665, 675, 160, 30,
+                  hwnd, (HMENU)ID_BTN_FX, NULL, NULL);
     configurar_modo_stock(1);
 }
 
@@ -880,6 +966,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
             return 0;
         }
 
+        if (id == ID_BTN_FX)
+        {
+            convert_currency();
+            return 0;
+        }
         if (id == ID_BTN_BATCH_ADD || id == ID_BTN_BATCH_REMOVE)
         {
             apply_batch(id == ID_BTN_BATCH_ADD);
@@ -954,7 +1045,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     hwnd = CreateWindowA("ProgVorazGUI", "ProgVoraz - Interfaz Grafica",
                          WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX,
-                         CW_USEDEFAULT, CW_USEDEFAULT, 865, 710,
+                         CW_USEDEFAULT, CW_USEDEFAULT, 865, 765,
                          NULL, NULL, hInstance, NULL);
 
     if (hwnd == NULL)
