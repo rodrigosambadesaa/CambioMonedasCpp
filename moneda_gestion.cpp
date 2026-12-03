@@ -423,6 +423,35 @@ int ajustar_stock_moneda_transaccional(const char *nombreMoneda, size_t indice,
     },stock_actualizado);
 }
 
+/* Administration by denomination vector. Every delta is applied to the
+ * latest persisted stock under a single lock; an insufficient denomination
+ * aborts the entire batch, including previously calculated additions.
+ */
+int ajustar_stock_lote_transaccional(const char *nombreMoneda,
+                                     const BigIntArray *deltas, int esSuma,
+                                     BigIntArray *stock_actualizado)
+{
+    std::vector<std::string> requested;
+    if (!stock_actualizado || !parse_values(deltas, &requested))
+        return 0;
+
+    return transaction(nombreMoneda, [&](const std::vector<std::string> &before,
+                                         std::vector<std::string> *after) {
+        if (before.size() != requested.size())
+            return false;
+        after->clear();
+        after->reserve(before.size());
+        for (size_t i = 0; i < before.size(); ++i)
+        {
+            std::string next;
+            if (!calculate_difference(before[i], requested[i], esSuma != 0, &next))
+                return false;
+            after->push_back(next);
+        }
+        return true;
+    }, stock_actualizado);
+}
+
 
 namespace {
 bool sum_specific_value(const BigIntArray *denominations,

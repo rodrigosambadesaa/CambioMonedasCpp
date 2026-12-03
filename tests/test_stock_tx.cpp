@@ -106,6 +106,27 @@ int main() {
         assert(std::string(baseline.items[1].digits)=="2");
         bigint_array_free(&baseline);
 
+        // Batch additions and removals operate on all denominations together.
+        Array increments({"2","3","4"});
+        assert(ajustar_stock_lote_transaccional("euro",&increments.value,1,&baseline));
+        assert(std::string(baseline.items[0].digits)=="6");
+        assert(std::string(baseline.items[1].digits)=="5");
+        assert(std::string(baseline.items[2].digits)=="4");
+        Array partial_failure({"1","6","1"});
+        assert(!ajustar_stock_lote_transaccional("euro",&partial_failure.value,0,&baseline));
+        assert(std::string(baseline.items[0].digits)=="6");
+        BigIntArray persisted{};
+        assert(cargar_stock_moneda("euro",&persisted));
+        assert(std::string(persisted.items[0].digits)=="6");
+        assert(std::string(persisted.items[1].digits)=="5");
+        assert(std::string(persisted.items[2].digits)=="4");
+        bigint_array_free(&persisted);
+        assert(ajustar_stock_lote_transaccional("euro",&increments.value,0,&baseline));
+        assert(std::string(baseline.items[0].digits)=="4");
+        assert(std::string(baseline.items[1].digits)=="2");
+        assert(std::string(baseline.items[2].digits)=="0");
+        bigint_array_free(&baseline);
+
         std::cout << "OK: stock atomico, limites de bloque, consumo y administrador\n";
     } catch (...) {
         fs::current_path(original);
