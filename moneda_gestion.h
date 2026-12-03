@@ -35,6 +35,11 @@ int ajustar_stock_moneda_transaccional(const char *nombreMoneda, size_t indice,
                                       const BigInt *delta, int esSuma,
                                       BigIntArray *stock_actualizado);
 
+/* Ajuste atomico de todas las denominaciones; conserva el resultado si falla. */
+int ajustar_stock_lote_transaccional(const char *nombreMoneda,
+                                     const BigIntArray *deltas, int esSuma,
+                                     BigIntArray *stock_actualizado);
+
 /* Cambio de caja: recibe piezas y entrega otras por el mismo valor
  * dentro de una única transacción. No modifica stock ante errores.
  */
