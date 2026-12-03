@@ -302,12 +302,12 @@ func restoreStockSnapshot(snapshotPath: String = "stock_snapshot.txt") -> Bool {
     }
 }
 
-func runProgvorazCLI(arguments: [String]) -> (ok: Bool, output: String) {
+func runProgvorazCLI(arguments: [String], executable: String? = nil) -> (ok: Bool, output: String) {
     let process = Process()
     let pipe = Pipe()
 
     process.currentDirectoryURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-    process.executableURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/progvoraz")
+    process.executableURL = URL(fileURLWithPath: executable ?? (FileManager.default.currentDirectoryPath + "/progvoraz"))
     process.arguments = arguments
     process.standardOutput = pipe
     process.standardError = pipe
@@ -323,6 +323,64 @@ func runProgvorazCLI(arguments: [String]) -> (ok: Bool, output: String) {
     process.waitUntilExit()
     let output = String(data: data, encoding: .utf8) ?? ""
     return (process.terminationStatus == 0, output.trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+// Decode the native solver's complete vector and validate the response
+// independently before it can become a stock mutation.
+struct ChangePreview {
+    let exact: Bool
+    let covered: String
+    let denominations: [String]
+    let counts: [String]
+    let stock: [String]
+}
+
+enum PreviewError: Error {
+    case commandFailed, invalidResponse
+}
+
+func requestChangePreview(coin: String, amount: String, limited: Bool,
+                          minCoins: Int, maxCoins: Int,
+                          executable: String? = nil) throws -> ChangePreview? {
+    let response = runProgvorazCLI(arguments: [
+        "--preview-change", coin, amount, limited ? "limited" : "unlimited",
+        String(minCoins), maxCoins < 0 ? "unbounded" : String(maxCoins)
+    ], executable: executable)
+    guard response.ok else { throw PreviewError.commandFailed }
+    let lines = response.output.components(separatedBy: "\n")
+    if lines == ["NONE"] { return nil }
+    guard lines.count >= 3, lines[0] == "EXACT" || lines[0] == "NEAR",
+          isDigits(lines[1]) else { throw PreviewError.invalidResponse }
+    var denominations: [String] = [], counts: [String] = [], stock: [String] = []
+    for line in lines.dropFirst(2) {
+        let fields = line.components(separatedBy: ":")
+        guard fields.count == 3, fields.allSatisfy(isDigits), normalize(fields[0]) != "0"
+            else { throw PreviewError.invalidResponse }
+        denominations.append(normalize(fields[0]))
+        counts.append(normalize(fields[1]))
+        stock.append(normalize(fields[2]))
+    }
+
+    var value = "0", pieces = "0"
+    for index in denominations.indices {
+        if index > 0 && compareBig(denominations[index - 1], denominations[index]) <= 0 {
+            throw PreviewError.invalidResponse
+        }
+        if limited && compareBig(counts[index], stock[index]) > 0 {
+            throw PreviewError.invalidResponse
+        }
+        pieces = addBig(pieces, counts[index])
+        value = addBig(value, mulBig(denominations[index], counts[index]))
+    }
+    let covered = normalize(lines[1]), exact = lines[0] == "EXACT"
+    guard value == covered, compareBig(covered, amount) <= 0,
+          exact == (compareBig(covered, amount) == 0),
+          compareBig(pieces, String(minCoins)) >= 0,
+          maxCoins < 0 || compareBig(pieces, String(maxCoins)) <= 0
+        else { throw PreviewError.invalidResponse }
+
+    return ChangePreview(exact: exact, covered: covered, denominations: denominations,
+                         counts: counts, stock: stock)
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource {
@@ -934,54 +992,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource 
         }
     }
 
-    func calculateLimitedChange(amount: String, minCoins: Int, maxCoins: Int) -> [String]? {
-        var remain = normalize(amount)
-        var solution = Array(repeating: "0", count: denoms.count)
-
-        for i in 0..<denoms.count {
-            guard let div = divmodBig(remain, denoms[i]) else { return nil }
-            var take = div.q
-            if compareBig(take, stock[i]) > 0 {
-                take = stock[i]
-            }
-            solution[i] = take
-
-            let used = mulBig(denoms[i], take)
-            guard let next = subBig(remain, used) else { return nil }
-            remain = next
-
-            if remain == "0" { break }
-        }
-
-        if remain != "0" { return nil }
-
-        let coins = solution.reduce("0", addBig)
-        if maxCoins >= 0 && compareBig(coins, String(maxCoins)) > 0 { return nil }
-        if compareBig(coins, String(minCoins)) < 0 { return nil }
-
-        return solution
-    }
-
-    func calculateUnlimitedChange(amount: String, minCoins: Int, maxCoins: Int) -> [String]? {
-        var remain = normalize(amount)
-        var solution = Array(repeating: "0", count: denoms.count)
-
-        for i in 0..<denoms.count {
-            guard let div = divmodBig(remain, denoms[i]) else { return nil }
-            solution[i] = div.q
-            remain = div.r
-            if remain == "0" { break }
-        }
-
-        if remain != "0" { return nil }
-
-        let coins = solution.reduce("0", addBig)
-        if maxCoins >= 0 && compareBig(coins, String(maxCoins)) > 0 { return nil }
-        if compareBig(coins, String(minCoins)) < 0 { return nil }
-
-        return solution
-    }
-
     func parseRestriction(_ text: String) -> (Int, Int)? {
         let raw = text.replacingOccurrences(of: " ", with: "")
         if raw.isEmpty {
@@ -1064,29 +1074,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource 
             maxCoins = restriction.1
         }
 
-        let solution: [String]?
-        if limitedMode {
-            solution = calculateLimitedChange(amount: amount, minCoins: minCoins, maxCoins: maxCoins)
-        } else {
-            solution = calculateUnlimitedChange(amount: amount, minCoins: minCoins, maxCoins: maxCoins)
-        }
-
-        guard let solved = solution else {
-            if limitedMode {
-                setStatus("No existe devolucion exacta con el stock actual.", error: true)
-            } else {
-                setStatus("No existe devolucion exacta con denominaciones actuales.", error: true)
+        let preview: ChangePreview
+        do {
+            guard let result = try requestChangePreview(coin: coin, amount: amount,
+                    limited: limitedMode, minCoins: minCoins, maxCoins: maxCoins) else {
+                resultView.string = ""
+                setStatus(tr("No existe devolucion factible.", "No feasible change."), error: true)
+                return
             }
-            resultView.string = ""
+            preview = result
+        } catch {
+            setStatus(tr("Error del optimizador nativo.", "Native optimizer failed."), error: true)
             return
         }
 
+        guard preview.denominations == denoms else {
+            setStatus(tr("Denominaciones modificadas: recarga la moneda.", "Denominations changed: reload currency."), error: true)
+            return
+        }
+        if limitedMode && preview.stock != stock {
+            setStatus(tr("Stock modificado: recarga la moneda.", "Stock changed: reload currency."), error: true)
+            return
+        }
+        let solved = preview.counts
         renderResult(amount: amount, solution: solved)
+        if !preview.exact {
+            let missing = subBig(amount, preview.covered) ?? "0"
+            resultView.string += "\n\(tr("Sugerencia cercana", "Nearest suggestion")): \(preview.covered) c"
+            resultView.string += "\n\(tr("Faltante", "Missing")): \(missing) c"
+        }
+        resultView.string += "\n\(tr("Total piezas", "Total pieces")): \(solved.reduce("0", addBig))"
 
         if !limitedMode {
             amountField.stringValue = ""
             setStatus("Devolucion calculada en modo ilimitado.")
             registerHistory("Cambio aplicado (ilimitado, macOS).")
+            return
+        }
+
+        if solved.allSatisfy({ $0 == "0" }) {
+            setStatus(tr("Stock sin cambios.", "Stock unchanged."))
+            return
+        }
+        guard confirmStockMutation() else {
+            setStatus(tr("Operacion cancelada.", "Operation cancelled."))
             return
         }
 
@@ -1107,7 +1138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource 
         stock = newStock
         table.reloadData()
         amountField.stringValue = ""
-        setStatus("Devolucion aplicada y stock persistido.")
+        setStatus(preview.exact ? "Devolucion aplicada y stock persistido." : "Sugerencia cercana aplicada y stock persistido.")
         registerHistory("Cambio aplicado con stock (macOS).")
     }
 
@@ -1125,6 +1156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource 
 func runStockSelfTest() -> Bool {
     let manager = FileManager.default
     let previous = manager.currentDirectoryPath
+    let executable = previous + "/progvoraz"
     let temporary = manager.temporaryDirectory.appendingPathComponent("progvoraz-swift-" + UUID().uuidString)
     do {
         try manager.createDirectory(at: temporary, withIntermediateDirectories: false)
@@ -1147,6 +1179,21 @@ func runStockSelfTest() -> Bool {
           !restoreStockSnapshot(),
           loadSection(file: "stock.txt", coin: "euro", minusOneAsZero: true) == ["2","3"],
           !createStockSnapshot(snapshotPath: "monedas.txt") else { return false }
+    guard writeTokens(["euro", "4", "3", "1"], to: "monedas.txt"),
+          writeTokens(["euro", "1", "2", "-1"], to: "stock.txt") else { return false }
+    let before = try? Data(contentsOf: URL(fileURLWithPath: "stock.txt"))
+    do {
+        let exact = try requestChangePreview(coin: "euro", amount: "6", limited: true,
+            minCoins: 0, maxCoins: -1, executable: executable)
+        guard exact?.exact == true, exact?.counts == ["0","2","0"] else { return false }
+        let nearest = try requestChangePreview(coin: "euro", amount: "8", limited: true,
+            minCoins: 0, maxCoins: -1, executable: executable)
+        guard nearest?.exact == false, nearest?.covered == "7" else { return false }
+        let restricted = try requestChangePreview(coin: "euro", amount: "6", limited: true,
+            minCoins: 1, maxCoins: 1, executable: executable)
+        guard restricted?.covered == "4", restricted?.counts == ["1","0","0"] else { return false }
+    } catch { return false }
+    guard before != nil, before == (try? Data(contentsOf: URL(fileURLWithPath: "stock.txt"))) else { return false }
     print("PASS: Swift stock lock, stale preview rejection and validated snapshots")
     return true
 }

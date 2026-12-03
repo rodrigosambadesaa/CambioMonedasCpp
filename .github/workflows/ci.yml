@@ -100,6 +100,10 @@ jobs:
           grep -q 'Divisas disponibles' available-currencies.out
           grep -q 'euro:' available-currencies.out
 
+      - name: Native read-only change preview protocol (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: python3 tests/test_change_preview.py ./progvoraz
+
       - name: Smoke test (Linux)
         if: runner.os == 'Linux'
         run: |

@@ -19,6 +19,7 @@
 #include "exchange_api.h"
 #include "bigint.h"
 #include "algoritmo_cambio.h"
+#include "change_preview.h"
 #include "moneda_gestion.h"
 #include <algorithm>
 #include <cctype>
@@ -302,6 +303,8 @@ bool has(const std::vector<std::string> &args, const std::string &flag) {
 
 
 int run_portable_cli(int argc, char **argv) {
+    if (argc > 1 && std::string(argv[1]) == "--preview-change")
+        return run_change_preview(argc, argv);
     if (argc <= 1) return -1; // interfaz de consola existente
     std::vector<std::string> args(argv + 1, argv + argc);
     if (std::find(args.begin(), args.end(), "--json") != args.end()) {
@@ -319,6 +322,7 @@ int run_portable_cli(int argc, char **argv) {
         std::cout << "ProgVoraz C++ --input CSV [--output CSV] [--log LOG] | --stream | --docker\n"
                   << "--lang es|en --json (menu) --export-stock-json FILE --export-report FILE\n"
                   << "--snapshot-stock FILE --restore-stock FILE --convert FROM TO CENTS [--convert-stock]\n"
+                  << "--preview-change CURRENCY AMOUNT limited|unlimited MIN MAX|unbounded\n"
                   << "--specific CURRENCY RECEIVED_CSV RETURNED_CSV [--specific-stock]\n"
                   << "--history [--tail N] --summary CURRENCY\n"
                   << "--gui (lanzamiento nativo, sin shell) --server [--port N] --help --version\n";
