@@ -46,84 +46,157 @@ bool nonnegative_size(const std::string &s, size_t &value) {
     try {
         size_t used = 0;
         unsigned long long n = std::stoull(s, &used);
-        if (used != s.size() || n > std::numeric_limits<size_t>::max()) return false;
+        if (used != s.size() || n >= std::numeric_limits<size_t>::max()) return false;
         value = static_cast<size_t>(n);
         return true;
     } catch (...) { return false; }
 }
 
+namespace {
+// Preserve trailing empty fields. std::getline on a stringstream discards
+// the last empty field, making an explicit empty amount appear omitted.
+bool parse_batch_fields(std::string line, std::vector<std::string> &fields)
+{
+    if (!line.empty() && line.back() == '\r')
+        line.pop_back();
+    for (unsigned char c : line)
+        if (c < 32 && c != '\t')
+            return false;
+
+    size_t start = 0;
+    for (;;)
+    {
+        if (fields.size() == 4)
+            return false;
+        const size_t comma = line.find(',', start);
+        fields.push_back(trim(line.substr(start, comma == std::string::npos
+            ? std::string::npos : comma - start)));
+        if (comma == std::string::npos)
+            return true;
+        start = comma + 1;
+    }
+}
+
+struct CoinRange {
+    std::optional<size_t> minimum, maximum;
+};
+
+bool parse_coin_range(const std::string &text, CoinRange &range)
+{
+    if (text.empty())
+        return true;
+    const bool exact = text.front() == '=';
+    const size_t dash = text.find('-');
+    size_t lower = 0, upper = 0;
+    if (exact)
+    {
+        if (dash != std::string::npos || !nonnegative_size(text.substr(1), lower))
+            return false;
+        range.minimum = range.maximum = lower;
+    }
+    else if (dash == std::string::npos)
+    {
+        if (!nonnegative_size(text, upper))
+            return false;
+        range.maximum = upper;
+    }
+    else
+    {
+        if (!nonnegative_size(text.substr(0, dash), lower) ||
+            !nonnegative_size(text.substr(dash + 1), upper) || lower > upper)
+            return false;
+        range.minimum = lower;
+        range.maximum = upper;
+    }
+    return true;
+}
+
+void reject_row(std::ostream &out, std::ostream *log, size_t line,
+                const std::string &amount, const char *note, const char *diagnostic)
+{
+    csv_row(out, {"", "", amount, "ERROR", note});
+    logger_write(log, std::string(diagnostic) + " at line " + std::to_string(line));
+}
+}
+
 void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
                    bool english, const BatchBlocks &denoms, const BatchBlocks &stocks,
-                   const BatchOperations &operations) {
+                   const BatchOperations &operations)
+{
     csv_row(out, english ? std::vector<std::string>{"mode","currency","amount","result","note"}
                         : std::vector<std::string>{"modo","moneda","monto","resultado","nota"});
     std::string line;
     size_t line_number = 0;
-    while (std::getline(in, line)) {
+    while (std::getline(in, line))
+    {
         ++line_number;
-        auto row = split(line, ',');
-        if (row.empty() || trim(line).empty()) continue;
-        if (line_number == 1 && (lowercase(row[0]) == "mode" || lowercase(row[0]) == "modo")) continue;
+        std::vector<std::string> row;
+        if (!parse_batch_fields(line, row))
+        {
+            reject_row(out, log, line_number, "", english ? "invalid row" : "fila invalida",
+                       "invalid CSV row");
+            continue;
+        }
+        if (row.size() == 1 && row[0].empty())
+            continue;
+        if (line_number == 1 && (lowercase(row[0]) == "mode" || lowercase(row[0]) == "modo"))
+            continue;
+
         auto field = [&](size_t index, const std::string &fallback) {
             return index < row.size() ? row[index] : fallback;
         };
-        std::string mode = lowercase(field(0, "a")), key = operations.currency(field(1, ""));
+        std::string mode = lowercase(field(0, "a"));
         if (mode.empty()) mode = "a";
-        std::string amount = field(2, "0");
-        if (!numeric(amount)) {
-            csv_row(out, {"", "", amount, "ERROR", english ? "invalid amount" : "monto invalido"});
-            logger_write(log, "invalid amount at line " + std::to_string(line_number));
+        const std::string amount = field(2, "0");
+        if (mode != "a" && mode != "b" && mode != "c")
+        {
+            reject_row(out, log, line_number, amount, english ? "invalid mode" : "modo invalido",
+                       "invalid mode");
             continue;
         }
-        if (mode != "a" && mode != "b" && mode != "c") {
-            csv_row(out, {"", "", amount, "ERROR", english ? "invalid mode" : "modo invalido"});
-            logger_write(log, "invalid mode at line " + std::to_string(line_number));
+        CoinRange range;
+        if (!parse_coin_range(field(3, ""), range))
+        {
+            reject_row(out, log, line_number, amount, english ? "invalid range" : "rango invalido",
+                       "invalid range");
             continue;
         }
-        if (!operations.valid(key, denoms, stocks)) {
-            csv_row(out, {"", "", amount, "ERROR", english ? "currency not found" : "moneda no encontrada"});
-            logger_write(log, "currency not found: " + key);
+        if (!numeric(amount))
+        {
+            reject_row(out, log, line_number, amount, english ? "invalid amount" : "monto invalido",
+                       "invalid amount");
             continue;
         }
-        std::optional<size_t> min, max;
-        std::string range = field(3, "");
-        if (!range.empty()) {
-            size_t dash = range.find('-'), value = 0;
-            bool exact = range[0] == '=';
-            if (exact && dash != std::string::npos) {
-                csv_row(out, {"", key, amount, "ERROR", english ? "invalid range" : "rango invalido"});
-                continue;
-            }
-            std::string first = range.substr(0, dash);
-            if (exact) first.erase(first.begin());
-            if (!nonnegative_size(first, value)) {
-                csv_row(out, {"", key, amount, "ERROR", english ? "invalid range" : "rango invalido"});
-                continue;
-            }
-            if (dash != std::string::npos) {
-                size_t upper = 0;
-                if (!nonnegative_size(range.substr(dash + 1), upper) || value > upper) {
-                    csv_row(out, {"", key, amount, "ERROR", english ? "invalid range" : "rango invalido"});
-                    continue;
-                }
-                min = value; max = upper;
-            } else {
-                max = value;
-                if (range[0] == '=') min = value;
-            }
+        const std::string key = operations.currency(field(1, ""));
+        if (!operations.valid(key, denoms, stocks))
+        {
+            reject_row(out, log, line_number, amount,
+                       english ? "currency not found" : "moneda no encontrada", "currency not found");
+            continue;
         }
-        auto result = operations.calculate(amount, key, mode == "b" || mode == "c", min, max, denoms, stocks);
-        if (!result) {
+
+        const auto result = operations.calculate(amount, key, mode != "a",
+                                                  range.minimum, range.maximum, denoms, stocks);
+        if (!result)
+        {
             csv_row(out, {"", key, amount, "NO", english ? "no solution" : "sin solucion"});
+            logger_write(log, "no solution at line " + std::to_string(line_number));
             continue;
         }
         std::string details;
+        const auto &values = denoms.at(key);
+        if (result->pieces.size() != values.size())
+            throw std::runtime_error("Solucion con longitud invalida");
         for (size_t i = 0; i < result->pieces.size() && i < 8; ++i)
-            details += denoms.at(key)[i] + ":" + result->pieces[i] + ";";
+            details += values[i] + ":" + result->pieces[i] + ";";
         csv_row(out, {"", key, amount, "OK total=" + result->total, details});
+        logger_write(log, "OK at line " + std::to_string(line_number));
     }
-    if (in.bad()) throw std::runtime_error("No se pudo completar lectura CSV");
-    if (!out) throw std::runtime_error("No se pudo completar salida CSV");
+    if (in.bad() || (in.fail() && !in.eof()))
+        throw std::runtime_error("No se pudo completar lectura CSV");
+    out.flush();
+    if (!out)
+        throw std::runtime_error("No se pudo completar salida CSV");
 }
 
 void batch_process_files(const std::optional<std::string> &input,
