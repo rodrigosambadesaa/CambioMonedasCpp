@@ -39,7 +39,9 @@ jobs:
 
       - name: Build GUI (macOS Swift)
         if: runner.os == 'macOS'
-        run: xcrun --sdk macosx swiftc -parse-as-library gui_macos.swift -o progvoraz_gui_swift
+        run: |
+          xcrun --sdk macosx swiftc -parse-as-library gui_macos.swift -o progvoraz_gui_swift
+          ./progvoraz_gui_swift --self-test
 
       - name: Build GUI (macOS portable fallback)
         if: runner.os == 'macOS'
