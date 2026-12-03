@@ -13,7 +13,7 @@ with socket.socket() as s:
     s.bind(("127.0.0.1",0))
     port=s.getsockname()[1]
 env=os.environ.copy()
-env["PROGVORAZ_HTTP_MAX_REQUESTS"]="7"
+env["PROGVORAZ_HTTP_MAX_REQUESTS"]="15"
 env.pop("PROGVORAZ_HTTP_BIND_ALL",None)
 env["ASAN_OPTIONS"]="detect_leaks=1:halt_on_error=1:abort_on_error=1"
 env["UBSAN_OPTIONS"]="halt_on_error=1:print_stacktrace=1"
@@ -54,6 +54,14 @@ try:
     # The listener has no chunked decoder.
     assert raw(prefix+b"Transfer-Encoding: chunked\r\n\r\n").startswith(b"HTTP/1.1 400")
     assert raw(prefix+b"Content-Length: 2junk\r\n\r\n").startswith(b"HTTP/1.1 400")
+    # Strictly reject malformed field names, obsolete folding and invalid
+    # request lines. These are local parser regressions, not network probes.
+    for field in (b"Content-Length : 0", b" Content-Length: 0",
+                  b"X-No-Colon", b": value", b"X-Invalid: a\x00b"):
+        assert raw(prefix+field+b"\r\n\r\n").startswith(b"HTTP/1.1 400"), field
+    for line in (b"GET /health HTTP/9.9", b"GET /health HTTP/1.1 extra",
+                 b"GET  /health HTTP/1.1"):
+        assert raw(line+b"\r\nHost: localhost\r\n\r\n").startswith(b"HTTP/1.1 400"), line
     valid=b"mode,currency,amount,range\na,euro,6,\n"
     answer=raw(prefix+b"Content-Length: "+str(len(valid)).encode()+b"\r\n\r\n"+valid)
     assert answer.startswith(b"HTTP/1.1 200") and b"OK total=" in answer,answer[:500]
