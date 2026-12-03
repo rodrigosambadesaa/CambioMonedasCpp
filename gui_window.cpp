@@ -6,6 +6,10 @@
 #include <windows.h>
 #include "bigint.h"
 #include "moneda_gestion.h"
+#include "algoritmo_cambio.h"
+#include <string>
+#include <limits>
+#include <vector>
 
 #define MAX_MONEDAS 32
 #define MAX_NOMBRE 32
@@ -23,6 +27,9 @@
 #define ID_LIST_RESULTADO 1011
 #define ID_RADIO_LIMITADO 1012
 #define ID_RADIO_ILIMITADO 1013
+#define ID_EDIT_RANGE 1014
+#define ID_CHECK_REGISTER 1015
+#define ID_EDIT_PAYMENT 1016
 
 static HWND g_comboMoneda;
 static HWND g_listStock;
@@ -37,6 +44,9 @@ static HWND g_btnCalcular;
 static HWND g_listResultado;
 static HWND g_radioLimitado;
 static HWND g_radioIlimitado;
+static HWND g_editRange;
+static HWND g_checkRegister;
+static HWND g_editPayment;
 
 static char g_monedas[MAX_MONEDAS][MAX_NOMBRE];
 static int g_monedasCount = 0;
@@ -156,26 +166,6 @@ static void ajustar_scroll_horizontal_lista(HWND lista, int max_chars)
     SendMessageA(lista, LB_SETHORIZONTALEXTENT, (WPARAM)extent, 0);
 }
 
-static int copiar_arreglo_bigint(const BigIntArray *origen, BigIntArray *destino)
-{
-    if (origen == NULL || destino == NULL)
-        return 0;
-
-    if (!bigint_array_create(destino, origen->len))
-        return 0;
-
-    for (size_t i = 0; i < origen->len; i++)
-    {
-        if (!bigint_array_set(destino, i, &origen->items[i]))
-        {
-            bigint_array_free(destino);
-            return 0;
-        }
-    }
-
-    return 1;
-}
-
 static void refrescar_lista_stock(void)
 {
     char linea[512];
@@ -209,181 +199,90 @@ static void refrescar_lista_stock(void)
     limpiar_resultado_cambio();
 }
 
-static int calcular_cambio_stock(const BigInt *monto, const BigIntArray *denominaciones, const BigIntArray *stock, BigIntArray *solucion)
+// Read the entire edit control, not a silently truncated fixed buffer.
+static std::string read_edit(HWND edit)
 {
-    BigInt restante = {0};
-
-    if (monto == NULL || denominaciones == NULL || stock == NULL || solucion == NULL)
-        return 0;
-    if (denominaciones->len != stock->len)
-        return 0;
-
-    if (!bigint_array_create(solucion, denominaciones->len))
-        return 0;
-
-    if (!bigint_set(&restante, monto) && !bigint_init(&restante, monto->digits))
-    {
-        bigint_array_free(solucion);
-        return 0;
-    }
-
-    for (size_t i = 0; i < denominaciones->len; i++)
-    {
-        BigInt max_usables = {0};
-        BigInt r = {0};
-        BigInt tomar = {0};
-
-        if (bigint_is_zero(&denominaciones->items[i]))
-            continue;
-
-        if (!bigint_divmod(&restante, &denominaciones->items[i], &max_usables, &r))
-            goto fallo;
-
-        if (bigint_compare(&max_usables, &stock->items[i]) > 0)
-        {
-            if (!bigint_set(&tomar, &stock->items[i]) && !bigint_init(&tomar, stock->items[i].digits))
-                goto fallo;
-        }
-        else
-        {
-            if (!bigint_set(&tomar, &max_usables) && !bigint_init(&tomar, max_usables.digits))
-                goto fallo;
-        }
-
-        if (!bigint_array_set(solucion, i, &tomar))
-            goto fallo;
-
-        if (!bigint_is_zero(&tomar))
-        {
-            BigInt uso = {0};
-            BigInt nuevo_restante = {0};
-
-            if (!bigint_multiply(&denominaciones->items[i], &tomar, &uso))
-            {
-                bigint_free(&uso);
-                goto fallo;
-            }
-
-            if (!bigint_subtract(&restante, &uso, &nuevo_restante))
-            {
-                bigint_free(&uso);
-                bigint_free(&nuevo_restante);
-                goto fallo;
-            }
-
-            bigint_free(&restante);
-            restante = nuevo_restante;
-            bigint_free(&uso);
-        }
-
-        bigint_free(&max_usables);
-        bigint_free(&r);
-        bigint_free(&tomar);
-
-        if (bigint_is_zero(&restante))
-            break;
-
-        continue;
-
-    fallo:
-        bigint_free(&max_usables);
-        bigint_free(&r);
-        bigint_free(&tomar);
-        bigint_free(&restante);
-        bigint_array_free(solucion);
-        return 0;
-    }
-
-    if (!bigint_is_zero(&restante))
-    {
-        bigint_free(&restante);
-        bigint_array_free(solucion);
-        return 0;
-    }
-
-    bigint_free(&restante);
-    return 1;
+    const int length = GetWindowTextLengthA(edit);
+    if (length <= 0 || length > 100000)
+        return {};
+    std::vector<char> buffer(static_cast<size_t>(length) + 1);
+    const int copied = GetWindowTextA(edit, buffer.data(), length + 1);
+    return copied == length ? std::string(buffer.data(), static_cast<size_t>(copied))
+                            : std::string{};
 }
 
-static int calcular_cambio_ilimitado(const BigInt *monto, const BigIntArray *denominaciones, BigIntArray *solucion)
+namespace {
+struct OwnedNumber {
+    BigInt value{};
+    ~OwnedNumber() { bigint_free(&value); }
+    OwnedNumber() = default;
+    OwnedNumber(const OwnedNumber &) = delete;
+    OwnedNumber &operator=(const OwnedNumber &) = delete;
+};
+
+struct OwnedArray {
+    BigIntArray value{};
+    ~OwnedArray() { bigint_array_free(&value); }
+    OwnedArray() = default;
+    OwnedArray(const OwnedArray &) = delete;
+    OwnedArray &operator=(const OwnedArray &) = delete;
+};
+
+bool parse_count(const std::string &text, size_t &result)
 {
-    BigInt restante = {0};
-
-    if (monto == NULL || denominaciones == NULL || solucion == NULL)
-        return 0;
-
-    if (!bigint_array_create(solucion, denominaciones->len))
-        return 0;
-
-    if (!bigint_set(&restante, monto) && !bigint_init(&restante, monto->digits))
+    if (text.empty())
+        return false;
+    size_t number = 0;
+    for (char digit : text)
     {
-        bigint_array_free(solucion);
-        return 0;
+        if (digit < '0' || digit > '9')
+            return false;
+        size_t value = static_cast<size_t>(digit - '0');
+        if (number > ((std::numeric_limits<size_t>::max)() - value) / 10)
+            return false;
+        number = number * 10 + value;
     }
-
-    for (size_t i = 0; i < denominaciones->len; i++)
-    {
-        BigInt q = {0};
-        BigInt r = {0};
-
-        if (bigint_is_zero(&denominaciones->items[i]))
-            continue;
-
-        if (!bigint_divmod(&restante, &denominaciones->items[i], &q, &r))
-        {
-            bigint_free(&q);
-            bigint_free(&r);
-            bigint_free(&restante);
-            bigint_array_free(solucion);
-            return 0;
-        }
-
-        if (!bigint_array_set(solucion, i, &q))
-        {
-            bigint_free(&q);
-            bigint_free(&r);
-            bigint_free(&restante);
-            bigint_array_free(solucion);
-            return 0;
-        }
-
-        bigint_free(&restante);
-        restante = r;
-        bigint_free(&q);
-
-        if (bigint_is_zero(&restante))
-            break;
-    }
-
-    if (!bigint_is_zero(&restante))
-    {
-        bigint_free(&restante);
-        bigint_array_free(solucion);
-        return 0;
-    }
-
-    bigint_free(&restante);
-    return 1;
+    if (number == (std::numeric_limits<size_t>::max)())
+        return false;
+    result = number;
+    return true;
 }
 
-static int leer_monto_cambio(BigInt *monto)
+bool parse_range(const std::string &text, size_t &minimum, size_t &maximum)
 {
-    char buffer[256];
-    int len = GetWindowTextA(g_editMonto, buffer, (int)sizeof(buffer));
+    minimum = 0;
+    maximum = (std::numeric_limits<size_t>::max)();
+    if (text.empty())
+        return true;
+    if (text.front() == '=')
+    {
+        if (!parse_count(text.substr(1), minimum))
+            return false;
+        maximum = minimum;
+        return true;
+    }
+    const auto dash = text.find('-');
+    if (dash == std::string::npos)
+        return parse_count(text, maximum);
 
-    if (len <= 0)
-        return 0;
+    return parse_count(text.substr(0, dash), minimum) &&
+           parse_count(text.substr(dash + 1), maximum) && minimum <= maximum;
+}
 
-    return bigint_init(monto, buffer);
+void add_result(const std::string &line, int &max_chars)
+{
+    SendMessageA(g_listResultado, LB_ADDSTRING, 0,
+                 reinterpret_cast<LPARAM>(line.c_str()));
+    if (line.size() > static_cast<size_t>(max_chars))
+        max_chars = static_cast<int>(line.size());
+}
 }
 
 static int calcular_y_mostrar_cambio(void)
 {
-    BigInt monto = {0};
-    BigIntArray solucion = {};
-    BigIntArray stock_nuevo = {};
-    char linea[512];
-    int hay_items = 0;
+    OwnedNumber amount, payment, covered, missing, pieces;
+    OwnedArray solution;
+    size_t minimum = 0, maximum = 0;
     int max_chars = 0;
 
     if (g_monedaActiva < 0)
@@ -392,87 +291,111 @@ static int calcular_y_mostrar_cambio(void)
         return 0;
     }
 
-    if (!leer_monto_cambio(&monto))
+    const std::string text = read_edit(g_editMonto);
+    if (!es_numero(text.c_str()) || !bigint_init(&amount.value, text.c_str()))
     {
-        mostrar_error("Cambio", "Monto invalido. Usa un entero no negativo en centimos.");
+        mostrar_error("Cambio", "Monto o precio invalido.");
         return 0;
     }
 
+    if (SendMessageA(g_checkRegister, BM_GETCHECK, 0, 0) == BST_CHECKED)
+    {
+        const std::string paid = read_edit(g_editPayment);
+        if (!es_numero(paid.c_str()) || !bigint_init(&payment.value, paid.c_str()) ||
+            bigint_compare(&payment.value, &amount.value) < 0 ||
+            !bigint_subtract(&payment.value, &amount.value, &amount.value))
+        {
+            mostrar_error("Caja", "Pago invalido o inferior al precio.");
+            return 0;
+        }
+    }
+
+    const std::string range = read_edit(g_editRange);
+    if ((GetWindowTextLengthA(g_editRange) > 0 && range.empty()) ||
+        !parse_range(range, minimum, maximum))
+    {
+        mostrar_error("Cambio", "Rango invalido. Usa max, min-max o =exacto.");
+        return 0;
+    }
+
+    if (g_modo_stock_limitado)
+    {
+        // Refresh before calculating; the eventual transaction rechecks stock.
+        if (!cargar_stock_moneda(g_monedas[g_monedaActiva], &g_stock) ||
+            g_stock.len != g_denom.len)
+        {
+            mostrar_error("Cambio", "Inventario no disponible.");
+            return 0;
+        }
+        refrescar_lista_stock();
+    }
+
     limpiar_resultado_cambio();
+    add_result(std::string("Cambio solicitado: ") + amount.value.digits + " c", max_chars);
 
-    snprintf(linea, sizeof(linea), "Cambio solicitado: %s c", monto.digits);
-    max_chars = (int)strlen(linea);
-    SendMessageA(g_listResultado, LB_ADDSTRING, 0, (LPARAM)linea);
-
-    if (g_modo_stock_limitado)
+    // Reuse the production optimizer rather than a separate greedy GUI routine.
+    const int exact = g_modo_stock_limitado
+        ? calcular_cambio_optimo_stock_con_rango(&amount.value, &g_denom, &g_stock,
+                                                minimum, maximum, &solution.value)
+        : calcular_cambio_optimo_con_rango(&amount.value, &g_denom,
+                                          minimum, maximum, &solution.value);
+    if (!exact)
     {
-        if (!calcular_cambio_stock(&monto, &g_denom, &g_stock, &solucion))
+        const int nearest = g_modo_stock_limitado
+            ? calcular_cambio_cercano_stock_con_rango(&amount.value, &g_denom, &g_stock,
+                  minimum, maximum, &covered.value, &solution.value)
+            : calcular_cambio_cercano_con_rango(&amount.value, &g_denom,
+                  minimum, maximum, &covered.value, &solution.value);
+        if (!nearest || !bigint_subtract(&amount.value, &covered.value, &missing.value))
         {
-            SendMessageA(g_listResultado, LB_ADDSTRING, 0, (LPARAM) "No existe devolucion exacta con el stock actual.");
+            add_result("No existe devolucion con los parametros actuales.", max_chars);
             ajustar_scroll_horizontal_lista(g_listResultado, max_chars + 4);
-            bigint_free(&monto);
-            bigint_array_free(&solucion);
-            return 0;
-        }
-    }
-    else
-    {
-        if (!calcular_cambio_ilimitado(&monto, &g_denom, &solucion))
-        {
-            SendMessageA(g_listResultado, LB_ADDSTRING, 0, (LPARAM) "No existe devolucion exacta con denominaciones actuales.");
-            ajustar_scroll_horizontal_lista(g_listResultado, max_chars + 4);
-            bigint_free(&monto);
-            bigint_array_free(&solucion);
             return 0;
         }
     }
 
-    if (g_modo_stock_limitado)
+    // Render a preview before any inventory mutation.
+    const auto render = [&] {
+        limpiar_resultado_cambio();
+        add_result(std::string(exact ? "Cambio exacto: " : "Sugerencia cercana: ") +
+                   (exact ? amount.value.digits : covered.value.digits) + " c", max_chars);
+        if (!exact)
+            add_result(std::string("Faltante: ") + missing.value.digits + " c", max_chars);
+        if (!bigint_init(&pieces.value, "0"))
+            return;
+        for (size_t i = 0; i < solution.value.len; ++i)
+        {
+            if (!bigint_add(&pieces.value, &solution.value.items[i], &pieces.value))
+                return;
+            if (!bigint_is_zero(&solution.value.items[i]))
+                add_result(std::string(g_denom.items[i].digits) + " c -> " +
+                           solution.value.items[i].digits, max_chars);
+        }
+        add_result(std::string("Total piezas: ") + pieces.value.digits, max_chars);
+        ajustar_scroll_horizontal_lista(g_listResultado, max_chars + 4);
+    };
+    render();
+
+    if (g_modo_stock_limitado && pieces.value.digits && !bigint_is_zero(&pieces.value))
     {
-        // El stock usado para calcular la solución puede haber cambiado.
-        // Consumir únicamente bajo bloqueo y comprobar el saldo actual.
+        if (MessageBoxA(NULL, "Confirmar consumo de las monedas mostradas?",
+                        "Confirmar cambio", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES)
+        {
+            add_result("Operacion cancelada: stock sin cambios.", max_chars);
+            return 0;
+        }
         if (!consumir_stock_moneda_transaccional(g_monedas[g_monedaActiva],
-                                               &solucion, &stock_nuevo))
+                                               &solution.value, &g_stock))
         {
-            limpiar_resultado_cambio();
-            SendMessageA(g_listResultado, LB_ADDSTRING, 0,
-                (LPARAM)"Inventario modificado o error al persistir: no se ha realizado la devolucion.");
-            bigint_array_free(&g_stock);
-            cargar_stock_moneda(g_monedas[g_monedaActiva], &g_stock);
-            bigint_free(&monto);
-            bigint_array_free(&solucion);
-            mostrar_error("Cambio", "No se ha descontado stock. Recarga y reintenta la operacion.");
+            add_result("Operacion rechazada: inventario insuficiente o modificado.", max_chars);
+            mostrar_error("Cambio", "No se ha descontado stock.");
             return 0;
         }
-        bigint_array_free(&g_stock);
-        g_stock = stock_nuevo;
-        stock_nuevo = {};
+        refrescar_lista_stock();
+        render();
+        add_result("Stock actualizado correctamente.", max_chars);
     }
-
-    for (size_t i = 0; i < g_denom.len; i++)
-    {
-        if (bigint_is_zero(&solucion.items[i]))
-            continue;
-
-        snprintf(linea, sizeof(linea), "%s c -> %s", g_denom.items[i].digits, solucion.items[i].digits);
-        if ((int)strlen(linea) > max_chars)
-            max_chars = (int)strlen(linea);
-        SendMessageA(g_listResultado, LB_ADDSTRING, 0, (LPARAM)linea);
-        hay_items = 1;
-    }
-
-    if (!hay_items)
-    {
-        SendMessageA(g_listResultado, LB_ADDSTRING, 0, (LPARAM) "No se requieren monedas para devolver 0.");
-        if ((int)strlen("No se requieren monedas para devolver 0.") > max_chars)
-            max_chars = (int)strlen("No se requieren monedas para devolver 0.");
-    }
-
-    ajustar_scroll_horizontal_lista(g_listResultado, max_chars + 4);
-
     SetWindowTextA(g_editMonto, "");
-    bigint_free(&monto);
-    bigint_array_free(&solucion);
     return 1;
 }
 
@@ -509,13 +432,8 @@ static int cargar_moneda_seleccionada(void)
 
 static int leer_cantidad_delta(BigInt *delta)
 {
-    char buffer[256];
-    int len = GetWindowTextA(g_editCantidad, buffer, (int)sizeof(buffer));
-
-    if (len <= 0)
-        return 0;
-
-    return bigint_init(delta, buffer);
+    const std::string text = read_edit(g_editCantidad);
+    return es_numero(text.c_str()) && bigint_init(delta, text.c_str());
 }
 
 static int aplicar_cambio_stock(int esSuma)
@@ -629,8 +547,21 @@ static void crear_controles(HWND hwnd)
     g_btnCalcular = CreateWindowA("BUTTON", "Calcular devolucion", WS_CHILD | WS_VISIBLE,
                                   325, 391, 135, 26, hwnd, (HMENU)ID_BTN_CALCULAR, NULL, NULL);
 
+    CreateWindowA("STATIC", "Rango (max/min-max/=exacto):", WS_CHILD | WS_VISIBLE,
+                  20, 425, 190, 20, hwnd, NULL, NULL, NULL);
+    g_editRange = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                                215, 423, 245, 24, hwnd, (HMENU)ID_EDIT_RANGE, NULL, NULL);
+
+    g_checkRegister = CreateWindowA("BUTTON", "Caja (monto = precio)", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                                    20, 455, 180, 24, hwnd, (HMENU)ID_CHECK_REGISTER, NULL, NULL);
+    CreateWindowA("STATIC", "Pago:", WS_CHILD | WS_VISIBLE,
+                  215, 457, 45, 20, hwnd, NULL, NULL, NULL);
+    g_editPayment = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                                  265, 453, 195, 24, hwnd, (HMENU)ID_EDIT_PAYMENT, NULL, NULL);
+    EnableWindow(g_editPayment, FALSE);
     g_listResultado = CreateWindowA("LISTBOX", "", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_HSCROLL | WS_VSCROLL | LBS_NOTIFY,
-                                    20, 425, 440, 110, hwnd, (HMENU)ID_LIST_RESULTADO, NULL, NULL);
+                                    20, 490, 440, 150, hwnd, (HMENU)ID_LIST_RESULTADO, NULL, NULL);
+    configurar_modo_stock(1);
 }
 
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -692,6 +623,12 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
             return 0;
         }
 
+        if (id == ID_CHECK_REGISTER)
+        {
+            EnableWindow(g_editPayment, SendMessageA(g_checkRegister, BM_GETCHECK, 0, 0) == BST_CHECKED);
+            return 0;
+        }
+
         if (id == ID_BTN_CALCULAR)
         {
             calcular_y_mostrar_cambio();
@@ -745,7 +682,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     hwnd = CreateWindowA("ProgVorazGUI", "ProgVoraz - Interfaz Grafica",
                          WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX,
-                         CW_USEDEFAULT, CW_USEDEFAULT, 500, 590,
+                         CW_USEDEFAULT, CW_USEDEFAULT, 500, 710,
                          NULL, NULL, hInstance, NULL);
 
     if (hwnd == NULL)
