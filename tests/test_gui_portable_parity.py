@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="portable-gui-parity-") as directory:
     (root / "monedas.txt").write_text("euro\n5\n2\n1\n", encoding="utf-8")
     initial = "euro\n2\n3\n4\n"
     (root / "stock.txt").write_text(initial, encoding="utf-8")
-    env = {**os.environ, "PROGVORAZ_LANG": "es"}
+    env = {**os.environ, "PROGVORAZ_LANG": "es", "PROGVORAZ_EXCHANGE_SOURCE": "stub"}
 
     def run(commands):
         result = subprocess.run([str(binary)], input=commands, cwd=root,
@@ -33,4 +33,25 @@ with tempfile.TemporaryDirectory(prefix="portable-gui-parity-") as directory:
     assert "Stock actualizado correctamente." in committed, committed
     tokens = (root / "stock.txt").read_text().split()
     assert tokens == ["euro", "1", "2", "4"], tokens
+    # Rejected unequal value and declined exchanges leave stock untouched.
+    before = (root / "stock.txt").read_bytes()
+    rejected = run("euro\nespecifico\n1\n0\n0\n0\n1\n0\nsalir\n")
+    assert "valores diferentes" in rejected, rejected
+    assert (root / "stock.txt").read_bytes() == before
+    declined = run("euro\nespecifico\n1\n0\n0\n0\n1\n3\nn\nsalir\n")
+    assert "Valor del cambio=5" in declined, declined
+    assert (root / "stock.txt").read_bytes() == before
+    applied = run("euro\nespecifico\n1\n0\n0\n0\n1\n3\ns\nsalir\n")
+    assert "Cambio especifico aplicado." in applied, applied
+    assert (root / "stock.txt").read_text().split() == ["euro", "2", "1", "1"]
+
+    (root / "monedas.txt").write_text("euro\n5\n2\n1\ndolar\n1\n", encoding="utf-8")
+    (root / "stock.txt").write_text("euro\n2\n1\n1\ndolar\n9\n", encoding="utf-8")
+    literal = "1." + "0" * 39 + "1"
+    (root / "rates_stub.json").write_text('{"EUR_USD":' + literal + '}', encoding="utf-8")
+    before = (root / "stock.txt").read_bytes()
+    amount = 10**40
+    converted = run(f"euro\nconvertir\neuro\n{amount}\ndolar\nn\nsalir\n")
+    assert f"Destino={amount+1}" in converted, converted
+    assert (root / "stock.txt").read_bytes() == before
     print("PASS: portable GUI exact, nearest, range, unlimited and transaction")

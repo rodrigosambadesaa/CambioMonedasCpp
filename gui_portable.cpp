@@ -8,6 +8,9 @@
 #include "moneda_gestion.h"
 #include "algoritmo_cambio.h"
 #include "progvoraz_locale.h"
+#include "exchange_api.h"
+#include <fstream>
+#include <stdexcept>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -252,6 +255,149 @@ void print_change(const BigIntArray &denom, const BigIntArray &solution)
     printf("%s=%s\n", tr("Total piezas", "Total pieces"), pieces.value.digits);
 }
 
+// Read complete arbitrary-precision vectors before touching persistent stock.
+bool read_counts(const BigIntArray &denom, OwnedNumbers &counts, const char *label)
+{
+    if (!bigint_array_create(&counts.value, denom.len))
+        throw std::runtime_error("No se pudo reservar el vector");
+    std::cout << label << '\n';
+    for (size_t i = 0; i < denom.len; ++i)
+    {
+        std::string input;
+        std::string prompt = std::string(denom.items[i].digits) + " c: ";
+        if (!read_text(prompt.c_str(), input))
+            return false;
+        if (!es_numero(input.c_str()) || input.find('\0') != std::string::npos ||
+            !bigint_init(&counts.value.items[i], input.c_str()))
+            throw std::invalid_argument("Cantidad invalida");
+    }
+    return true;
+}
+
+bool total_value(const BigIntArray &denom, const BigIntArray &counts, BigInt *total)
+{
+    if (denom.len != counts.len || !bigint_init(total, "0"))
+        return false;
+    for (size_t i = 0; i < denom.len; ++i)
+    {
+        OwnedNumber subtotal;
+        if (!bigint_multiply(&denom.items[i], &counts.items[i], &subtotal.value) ||
+            !bigint_add(total, &subtotal.value, total))
+            return false;
+    }
+    return true;
+}
+
+bool specific_exchange(const char *name, const BigIntArray &denom,
+                       BigIntArray &stock, bool limited)
+{
+    OwnedNumbers received, returned, persisted;
+    OwnedNumber incoming, outgoing;
+    if (!read_counts(denom, received, tr("Piezas recibidas:", "Received pieces:")) ||
+        !read_counts(denom, returned, tr("Piezas devueltas:", "Returned pieces:")))
+        return false;
+
+    if (!total_value(denom, received.value, &incoming.value) ||
+        !total_value(denom, returned.value, &outgoing.value))
+        throw std::runtime_error("No se pudo calcular el valor");
+    if (bigint_compare(&incoming.value, &outgoing.value) != 0)
+    {
+        printf("%s\n", tr("Cambio especifico rechazado: valores diferentes.",
+                          "Specific exchange rejected: unequal values."));
+        return true;
+    }
+
+    printf("%s=%s\n", tr("Valor del cambio", "Exchange value"), incoming.value.digits);
+    if (!limited)
+        return true;
+
+    std::string confirmation;
+    if (!read_text(tr("Confirmar intercambio (s/n): ", "Confirm exchange (y/n): "), confirmation))
+        return false;
+    if (confirmation != "s" && confirmation != "S" && confirmation != "y" && confirmation != "Y")
+        return true;
+
+    if (!intercambiar_stock_moneda_transaccional(name, &received.value, &returned.value,
+                                                &persisted.value))
+    {
+        printf("%s\n", tr("Cambio especifico rechazado: inventario insuficiente o modificado.",
+                          "Specific exchange rejected: insufficient or changed inventory."));
+        return true;
+    }
+
+    bigint_array_free(&stock);
+    stock = persisted.value;
+    persisted.value = {};
+    printf("%s\n", tr("Cambio especifico aplicado.", "Specific exchange applied."));
+    return true;
+}
+
+// The conversion is a read-only preview. Even when target stock is used as
+// a constraint, the operation must not consume any inventory.
+bool convert_currency()
+{
+    std::string from, to, amount, use_stock;
+    if (!read_text(tr("Moneda origen: ", "Source currency: "), from) ||
+        !read_text(tr("Monto en centimos: ", "Amount in cents: "), amount) ||
+        !read_text(tr("Moneda destino: ", "Target currency: "), to) ||
+        !read_text(tr("Usar stock destino (s/n): ", "Use target stock (y/n): "), use_stock))
+        return false;
+
+    const std::string source_key = progvoraz_map_currency_key(from.c_str());
+    const std::string target_key = progvoraz_map_currency_key(to.c_str());
+    const std::string source = iso_code(source_key), target = iso_code(target_key);
+    const char *mode = getenv("PROGVORAZ_EXCHANGE_SOURCE");
+    std::optional<std::string> remote;
+    if (!mode || strcmp(mode, "stub") != 0)
+        remote = fetch_reference_rate(source, target);
+    const DecimalRate rate = remote ? parse_decimal_rate(*remote, true)
+                                    : read_stub_rate(source, target);
+    const std::string converted = convert_cents(amount, rate);
+    OwnedNumber destination;
+    OwnedNumbers denom, stock, solution;
+    if (!bigint_init(&destination.value, converted.c_str()) ||
+        !cargar_denominaciones_moneda(target_key.c_str(), &denom.value))
+        throw std::runtime_error("Moneda destino invalida");
+
+    const bool limited = use_stock == "s" || use_stock == "S" ||
+                         use_stock == "y" || use_stock == "Y";
+    int solved = 0;
+    if (limited)
+    {
+        if (!cargar_stock_moneda(target_key.c_str(), &stock.value) ||
+            stock.value.len != denom.value.len)
+            throw std::runtime_error("Inventario destino invalido");
+        solved = calcular_cambio_optimo_stock(&destination.value, &denom.value,
+                                              &stock.value, &solution.value);
+    }
+    else
+        solved = calcular_cambio_optimo(&destination.value, &denom.value, &solution.value);
+
+    if (!solved)
+    {
+        printf("%s\n", tr("Sin solucion exacta en moneda destino.",
+                          "No exact solution in target currency."));
+        return true;
+    }
+    printf("Origen=%s Destino=%s Tasa=%s\n", amount.c_str(), converted.c_str(),
+           rate.printable.c_str());
+    print_change(denom.value, solution.value);
+    return true;
+}
+
+void show_history()
+{
+    std::ifstream history("historial.txt");
+    std::string line;
+    if (!history)
+    {
+        printf("%s\n", tr("No hay transacciones registradas.", "No recorded transactions."));
+        return;
+    }
+    while (std::getline(history, line))
+        std::cout << line << '\n';
+}
+
 // Return false only on EOF so the caller can release its selected-currency
 // state and exit rather than repeatedly prompting a closed input stream.
 bool calculate_change(const char *name, const BigIntArray &denom,
@@ -442,8 +588,8 @@ int main(void)
             int esSuma;
 
             imprimir_panel(monedas[idxMoneda], &denom, &stock);
-            printf("%s", tr("Accion (calcular/limite/resumen/modo/anadir/quitar/volver/salir): ",
-                            "Action (calculate/limit/summary/mode/add/remove/back/exit): "));
+            printf("%s", tr("Accion (calcular/limite/especifico/convertir/historial/resumen/modo/anadir/quitar/volver/salir): ",
+                            "Action (calculate/limit/specific/convert/history/summary/mode/add/remove/back/exit): "));
             if (!leer_linea(accion, sizeof(accion)))
             {
                 bigint_free(&delta);
@@ -491,6 +637,28 @@ int main(void)
                 if (!calculate_change(monedas[idxMoneda], denom, stock, limited,
                                       progvoraz_cmd_is_limit(accion)))
                     break;
+                continue;
+            }
+
+            if (progvoraz_cmd_is_specific(accion) || progvoraz_cmd_is_convert(accion))
+            {
+                try
+                {
+                    bool completed = progvoraz_cmd_is_specific(accion)
+                        ? specific_exchange(monedas[idxMoneda], denom, stock, limited)
+                        : convert_currency();
+                    if (!completed) break;
+                }
+                catch (const std::exception &error)
+                {
+                    printf("Error: %s\n", error.what());
+                }
+                continue;
+            }
+
+            if (progvoraz_cmd_is_history(accion))
+            {
+                show_history();
                 continue;
             }
 
