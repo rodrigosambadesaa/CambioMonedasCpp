@@ -448,19 +448,62 @@ void show_history()
 // Return false only on EOF so the caller can release its selected-currency
 // state and exit rather than repeatedly prompting a closed input stream.
 bool calculate_change(const char *name, const BigIntArray &denom,
-                      BigIntArray &stock, bool limited, bool with_range)
+                      BigIntArray &stock, bool limited, bool with_range, bool cash_register = false)
 {
     OwnedNumber amount, covered, missing;
     OwnedNumbers solution;
     std::string input;
     CoinRange range;
 
-    if (!read_text(tr("Monto en centimos: ", "Amount in cents: "), input))
-        return false;
-    if (!bigint_init(&amount.value, input.c_str()))
+    if (cash_register)
     {
-        printf("%s\n", tr("Monto invalido.", "Invalid amount."));
-        return true;
+        OwnedNumber price, payment;
+        if (!read_text(tr("Precio en centimos: ", "Price in cents: "), input))
+            return false;
+        if (input.find('\0') != std::string::npos ||
+            !es_numero(input.c_str()) || !bigint_init(&price.value, input.c_str()))
+        {
+            printf("%s\n", tr("Precio invalido.", "Invalid price."));
+            return true;
+        }
+
+        if (!read_text(tr("Pago en centimos: ", "Payment in cents: "), input))
+            return false;
+        if (input.find('\0') != std::string::npos ||
+            !es_numero(input.c_str()) || !bigint_init(&payment.value, input.c_str()))
+        {
+            printf("%s\n", tr("Pago invalido.", "Invalid payment."));
+            return true;
+        }
+
+        if (bigint_compare(&payment.value, &price.value) < 0)
+        {
+            printf("%s\n", tr("Pago insuficiente.", "Insufficient payment."));
+            return true;
+        }
+
+        if (!bigint_subtract(&payment.value, &price.value, &amount.value))
+        {
+            printf("%s\n", tr("Error calculando devolucion.", "Error calculating change."));
+            return true;
+        }
+
+        printf("%s=%s\n", tr("Devolucion", "Change due"), amount.value.digits);
+        // A sale records the change due; denominations of the payment are not
+        // known. Only the returned pieces may be consumed by this operation.
+        if (bigint_is_zero(&amount.value))
+            return true;
+    }
+    else
+    {
+        if (!read_text(tr("Monto en centimos: ", "Amount in cents: "), input))
+            return false;
+        if (input.find('\0') != std::string::npos ||
+            !es_numero(input.c_str()) || !bigint_init(&amount.value, input.c_str()))
+        {
+            printf("%s\n", tr("Monto invalido.", "Invalid amount."));
+            return true;
+        }
     }
 
     if (with_range)
@@ -637,8 +680,8 @@ int main(void)
             int esSuma;
 
             imprimir_panel(monedas[idxMoneda], &denom, &stock);
-            printf("%s", tr("Accion (calcular/limite/especifico/convertir/historial/resumen/snapshot/restaurar/reporte/json/modo/anadir/quitar/volver/salir): ",
-                            "Action (calculate/limit/specific/convert/history/summary/snapshot/restore/report/json/mode/add/remove/back/exit): "));
+            printf("%s", tr("Accion (calcular/caja/limite/especifico/convertir/historial/resumen/snapshot/restaurar/reporte/json/modo/anadir/quitar/volver/salir): ",
+                            "Action (calculate/register/limit/specific/convert/history/summary/snapshot/restore/report/json/mode/add/remove/back/exit): "));
             if (!leer_linea(accion, sizeof(accion)))
             {
                 bigint_free(&delta);
@@ -681,10 +724,12 @@ int main(void)
                 continue;
             }
 
-            if (progvoraz_cmd_is_calculate(accion) || progvoraz_cmd_is_limit(accion))
+            if (progvoraz_cmd_is_calculate(accion) || progvoraz_cmd_is_limit(accion) ||
+                progvoraz_cmd_is_register(accion))
             {
                 if (!calculate_change(monedas[idxMoneda], denom, stock, limited,
-                                      progvoraz_cmd_is_limit(accion)))
+                                      progvoraz_cmd_is_limit(accion),
+                                      progvoraz_cmd_is_register(accion)))
                     break;
                 continue;
             }

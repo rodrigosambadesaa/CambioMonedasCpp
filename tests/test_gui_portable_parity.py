@@ -68,4 +68,16 @@ with tempfile.TemporaryDirectory(prefix="portable-gui-parity-") as directory:
     restored = run("restaurar\ns\nsalir\n")
     assert "Stock restaurado" in restored, restored
     assert (root / "stock.txt").read_text().split() == before.decode().split()
+    before = (root / "stock.txt").read_bytes()
+    sale = run("euro\ncaja\n3\n10\nn\nsalir\n")
+    assert "Devolucion=7" in sale and "Cambio exacto=7" in sale, sale
+    assert (root / "stock.txt").read_bytes() == before
+    short = run("euro\ncaja\n10\n3\nsalir\n")
+    assert "Pago insuficiente." in short, short
+    equal = run("euro\ncaja\n10\n10\nsalir\n")
+    assert "Devolucion=0" in equal, equal
+    assert (root / "stock.txt").read_bytes() == before
+    committed = run("euro\ncaja\n3\n10\ns\nsalir\n")
+    assert "Stock actualizado correctamente." in committed, committed
+    assert (root / "stock.txt").read_text().split() == ["euro", "1", "-1", "1", "dolar", "9"]
     print("PASS: portable GUI exact, nearest, range, unlimited and transaction")
