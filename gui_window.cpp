@@ -10,6 +10,7 @@
 #include <string>
 #include <limits>
 #include <vector>
+#include <sstream>
 
 #define MAX_MONEDAS 32
 #define MAX_NOMBRE 32
@@ -30,6 +31,10 @@
 #define ID_EDIT_RANGE 1014
 #define ID_CHECK_REGISTER 1015
 #define ID_EDIT_PAYMENT 1016
+#define ID_EDIT_RECEIVED 1017
+#define ID_EDIT_RETURNED 1018
+#define ID_BTN_SPECIFIC 1019
+#define ID_BTN_SUMMARY 1020
 
 static HWND g_comboMoneda;
 static HWND g_listStock;
@@ -47,6 +52,8 @@ static HWND g_radioIlimitado;
 static HWND g_editRange;
 static HWND g_checkRegister;
 static HWND g_editPayment;
+static HWND g_editReceived;
+static HWND g_editReturned;
 
 static char g_monedas[MAX_MONEDAS][MAX_NOMBRE];
 static int g_monedasCount = 0;
@@ -486,6 +493,146 @@ static int aplicar_cambio_stock(int esSuma)
     return 1;
 }
 
+// Read one nonnegative integer for each denomination, preserving the
+// denomination order shown in the stock panel. Reject incomplete vectors,
+// extraneous values and invalid characters without touching inventory.
+static bool read_counts(HWND control, OwnedArray &counts)
+{
+    std::istringstream input(read_edit(control));
+    if (!bigint_array_create(&counts.value, g_denom.len))
+        return false;
+
+    std::string token;
+    for (size_t i = 0; i < g_denom.len; ++i)
+    {
+        if (!(input >> token) || !es_numero(token.c_str()) ||
+            !bigint_init(&counts.value.items[i], token.c_str()))
+            return false;
+    }
+    return !(input >> token);
+}
+
+static bool total_value(const BigIntArray &counts, BigInt *total)
+{
+    if (!counts.items || counts.len != g_denom.len || !bigint_init(total, "0"))
+        return false;
+
+    for (size_t i = 0; i < counts.len; ++i)
+    {
+        OwnedNumber subtotal;
+        if (!bigint_multiply(&g_denom.items[i], &counts.items[i], &subtotal.value) ||
+            !bigint_add(total, &subtotal.value, total))
+            return false;
+    }
+    return true;
+}
+
+static void show_summary()
+{
+    if (g_monedaActiva < 0)
+    {
+        mostrar_error("Resumen", "Primero carga una moneda.");
+        return;
+    }
+
+    OwnedArray current;
+    OwnedNumber pieces, value;
+    if (!cargar_stock_moneda(g_monedas[g_monedaActiva], &current.value) ||
+        current.value.len != g_denom.len ||
+        !bigint_init(&pieces.value, "0") ||
+        !total_value(current.value, &value.value))
+    {
+        mostrar_error("Resumen", "No se pudo calcular el inventario actual.");
+        return;
+    }
+
+    for (size_t i = 0; i < current.value.len; ++i)
+    {
+        if (!bigint_add(&pieces.value, &current.value.items[i], &pieces.value))
+        {
+            mostrar_error("Resumen", "Error de aritmetica.");
+            return;
+        }
+    }
+
+    limpiar_resultado_cambio();
+    int width = 0;
+    add_result(std::string("Moneda: ") + g_monedas[g_monedaActiva], width);
+    add_result("Denominaciones: " + std::to_string(g_denom.len), width);
+    add_result(std::string("Total piezas: ") + pieces.value.digits, width);
+    add_result(std::string("Valor total en centimos: ") + value.value.digits, width);
+    ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+}
+
+static void apply_specific()
+{
+    if (g_monedaActiva < 0)
+    {
+        mostrar_error("Cambio especifico", "Primero carga una moneda.");
+        return;
+    }
+
+    OwnedArray received, returned;
+    OwnedNumber incoming, outgoing;
+    if (!read_counts(g_editReceived, received) || !read_counts(g_editReturned, returned))
+    {
+        mostrar_error("Cambio especifico", "Introduce una cantidad por denominacion en cada cuadro.");
+        return;
+    }
+
+    if (!total_value(received.value, &incoming.value) ||
+        !total_value(returned.value, &outgoing.value))
+    {
+        mostrar_error("Cambio especifico", "No se pudieron calcular los valores.");
+        return;
+    }
+
+    if (bigint_compare(&incoming.value, &outgoing.value) != 0)
+    {
+        mostrar_error("Cambio especifico", "Los valores monetarios deben ser iguales.");
+        return;
+    }
+
+    int width = 0;
+    const auto render = [&] {
+        limpiar_resultado_cambio();
+        add_result(std::string("Valor del intercambio: ") + incoming.value.digits + " c", width);
+        for (size_t i = 0; i < g_denom.len; ++i)
+        {
+            if (bigint_is_zero(&received.value.items[i]) &&
+                bigint_is_zero(&returned.value.items[i]))
+                continue;
+            add_result(std::string(g_denom.items[i].digits) + " c: +" +
+                received.value.items[i].digits + " / -" + returned.value.items[i].digits, width);
+        }
+        ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+    };
+    render();
+
+    if (g_modo_stock_limitado)
+    {
+        if (MessageBoxA(NULL, "Confirmar intercambio de las piezas mostradas?",
+                        "Cambio especifico", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES)
+        {
+            add_result("Operacion cancelada: stock sin cambios.", width);
+            return;
+        }
+
+        if (!intercambiar_stock_moneda_transaccional(g_monedas[g_monedaActiva],
+                &received.value, &returned.value, &g_stock))
+        {
+            add_result("Intercambio rechazado: inventario insuficiente o modificado.", width);
+            mostrar_error("Cambio especifico", "No se ha modificado el inventario.");
+            return;
+        }
+        refrescar_lista_stock();
+        render();
+        add_result("Intercambio aplicado y stock actualizado.", width);
+    }
+    else
+        add_result("Intercambio validado sin modificar stock.", width);
+}
+
 static void crear_controles(HWND hwnd)
 {
     CreateWindowA("STATIC", "Panel Principal", WS_CHILD | WS_VISIBLE | SS_LEFT,
@@ -561,6 +708,22 @@ static void crear_controles(HWND hwnd)
     EnableWindow(g_editPayment, FALSE);
     g_listResultado = CreateWindowA("LISTBOX", "", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_HSCROLL | WS_VSCROLL | LBS_NOTIFY,
                                     20, 490, 440, 150, hwnd, (HMENU)ID_LIST_RESULTADO, NULL, NULL);
+    CreateWindowA("STATIC", "Cambio especifico", WS_CHILD | WS_VISIBLE,
+                  485, 20, 330, 24, hwnd, NULL, NULL, NULL);
+    CreateWindowA("STATIC", "Recibidas: una cantidad por denominacion", WS_CHILD | WS_VISIBLE,
+                  485, 50, 350, 24, hwnd, NULL, NULL, NULL);
+    g_editReceived = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER |
+                                   ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL,
+                                   485, 78, 340, 170, hwnd, (HMENU)ID_EDIT_RECEIVED, NULL, NULL);
+    CreateWindowA("STATIC", "Devueltas: mismo orden que el inventario", WS_CHILD | WS_VISIBLE,
+                  485, 265, 350, 24, hwnd, NULL, NULL, NULL);
+    g_editReturned = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER |
+                                   ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL,
+                                   485, 293, 340, 170, hwnd, (HMENU)ID_EDIT_RETURNED, NULL, NULL);
+    CreateWindowA("BUTTON", "Aplicar intercambio", WS_CHILD | WS_VISIBLE,
+                  485, 480, 160, 30, hwnd, (HMENU)ID_BTN_SPECIFIC, NULL, NULL);
+    CreateWindowA("BUTTON", "Resumen stock", WS_CHILD | WS_VISIBLE,
+                  665, 480, 160, 30, hwnd, (HMENU)ID_BTN_SUMMARY, NULL, NULL);
     configurar_modo_stock(1);
 }
 
@@ -623,6 +786,16 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
             return 0;
         }
 
+        if (id == ID_BTN_SPECIFIC)
+        {
+            apply_specific();
+            return 0;
+        }
+        if (id == ID_BTN_SUMMARY)
+        {
+            show_summary();
+            return 0;
+        }
         if (id == ID_CHECK_REGISTER)
         {
             EnableWindow(g_editPayment, SendMessageA(g_checkRegister, BM_GETCHECK, 0, 0) == BST_CHECKED);
@@ -682,7 +855,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     hwnd = CreateWindowA("ProgVorazGUI", "ProgVoraz - Interfaz Grafica",
                          WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX,
-                         CW_USEDEFAULT, CW_USEDEFAULT, 500, 710,
+                         CW_USEDEFAULT, CW_USEDEFAULT, 865, 710,
                          NULL, NULL, hInstance, NULL);
 
     if (hwnd == NULL)
