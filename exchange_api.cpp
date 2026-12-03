@@ -147,9 +147,13 @@ size_t receive(char *data, size_t size, size_t count, void *context) {
     return n;
 }
 
-std::optional<std::string> parse_rate(const std::string &json,
+#endif
+}
+
+std::optional<std::string> parse_reference_rate_json(const std::string &json,
                                       const std::string &from,
                                       const std::string &to) {
+    if (!iso(from) || !iso(to)) return std::nullopt;
     try {
         const auto fields = parse_flat_object(json);
         const auto base = fields.find("base"), quote = fields.find("quote"),
@@ -163,8 +167,6 @@ std::optional<std::string> parse_rate(const std::string &json,
     } catch (const std::exception &) {
         return std::nullopt;
     }
-}
-#endif
 }
 
 std::optional<std::string> fetch_reference_rate(const std::string &from_iso,
@@ -188,7 +190,7 @@ std::optional<std::string> fetch_reference_rate(const std::string &from_iso,
     long status = 0;
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
     return result == CURLE_OK && status == 200 ?
-        parse_rate(reply.body, from_iso, to_iso) : std::nullopt;
+        parse_reference_rate_json(reply.body, from_iso, to_iso) : std::nullopt;
 #else
     return std::nullopt;
 #endif
@@ -240,7 +242,7 @@ DecimalRate parse_decimal_rate(std::string text, bool allow_exponent)
     auto digit = [](char ch) { return ch >= '0' && ch <= '9'; };
     while (position < text.size() && digit(text[position]))
         digits.push_back(text[position++]);
-    if (digits.empty())
+    if (digits.empty() || (digits.size() > 1 && digits.front() == '0'))
         throw std::runtime_error("Tasa invalida");
 
     int fractional = 0;
@@ -316,6 +318,8 @@ DecimalRate read_stub_rate(const std::string &from, const std::string &to) {
 std::string convert_cents(const std::string &amount, const DecimalRate &rate) {
     if (!numeric(amount)) throw std::invalid_argument("Importe invalido");
     OwnedInt value(amount), numerator(rate.numerator), denominator(rate.denominator);
+    if (bigint_is_zero(&numerator.value) || bigint_is_zero(&denominator.value))
+        throw std::invalid_argument("Tasa racional no positiva");
     OwnedInt two("2"), one("1"), product("0"), quotient("0"), remainder("0"), doubled("0");
     if (!bigint_multiply(&value.value,&numerator.value,&product.value) ||
         !bigint_divmod(&product.value,&denominator.value,&quotient.value,&remainder.value) ||

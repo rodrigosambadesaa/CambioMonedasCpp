@@ -8,6 +8,11 @@
 std::optional<std::string> fetch_reference_rate(const std::string &from_iso,
                                                 const std::string &to_iso);
 
+// Pure provider parser, independent of libcurl/network availability.
+std::optional<std::string> parse_reference_rate_json(const std::string &json,
+                                                     const std::string &from_iso,
+                                                     const std::string &to_iso);
+
 // The CLI passes its already normalized currency name.
 std::string iso_code(const std::string &name);
 struct DecimalRate { std::string numerator, denominator, printable; };
