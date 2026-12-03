@@ -7,6 +7,12 @@
 #include "bigint.h"
 #include "moneda_gestion.h"
 #include "algoritmo_cambio.h"
+#include "exchange_api.h"
+#include "progvoraz_locale.h"
+#include "portable_cli.h"
+#include <fstream>
+#include <deque>
+#include <stdexcept>
 #include <string>
 #include <limits>
 #include <vector>
@@ -35,6 +41,18 @@
 #define ID_EDIT_RETURNED 1018
 #define ID_BTN_SPECIFIC 1019
 #define ID_BTN_SUMMARY 1020
+#define ID_EDIT_BATCH 1021
+#define ID_BTN_BATCH_ADD 1022
+#define ID_BTN_BATCH_REMOVE 1023
+#define ID_EDIT_FX_FROM 1024
+#define ID_EDIT_FX_AMOUNT 1025
+#define ID_CHECK_FX_STOCK 1026
+#define ID_BTN_FX 1027
+#define ID_BTN_HISTORY 1028
+#define ID_BTN_SNAPSHOT 1029
+#define ID_BTN_RESTORE 1030
+#define ID_BTN_REPORT 1031
+#define ID_BTN_JSON 1032
 
 static HWND g_comboMoneda;
 static HWND g_listStock;
@@ -54,6 +72,12 @@ static HWND g_checkRegister;
 static HWND g_editPayment;
 static HWND g_editReceived;
 static HWND g_editReturned;
+static HWND g_editBatch;
+static HWND g_btnBatchAdd;
+static HWND g_btnBatchRemove;
+static HWND g_editFxFrom;
+static HWND g_editFxAmount;
+static HWND g_checkFxStock;
 
 static char g_monedas[MAX_MONEDAS][MAX_NOMBRE];
 static int g_monedasCount = 0;
@@ -163,6 +187,9 @@ static void configurar_modo_stock(int limitado)
     EnableWindow(g_editCantidad, g_modo_stock_limitado);
     EnableWindow(g_btnAgregar, g_modo_stock_limitado);
     EnableWindow(g_btnQuitar, g_modo_stock_limitado);
+    EnableWindow(g_editBatch, g_modo_stock_limitado);
+    EnableWindow(g_btnBatchAdd, g_modo_stock_limitado);
+    EnableWindow(g_btnBatchRemove, g_modo_stock_limitado);
 }
 
 static void ajustar_scroll_horizontal_lista(HWND lista, int max_chars)
@@ -633,6 +660,227 @@ static void apply_specific()
         add_result("Intercambio validado sin modificar stock.", width);
 }
 
+// Verify denomination identity, not only count, before interpreting a vector
+// entered against the currently displayed ordering.
+static bool denominations_unchanged()
+{
+    if (g_monedaActiva < 0)
+        return false;
+    OwnedArray latest;
+    if (!cargar_denominaciones_moneda(g_monedas[g_monedaActiva], &latest.value) ||
+        latest.value.len != g_denom.len)
+        return false;
+    for (size_t i = 0; i < g_denom.len; ++i)
+        if (bigint_compare(&latest.value.items[i], &g_denom.items[i]) != 0)
+            return false;
+    return true;
+}
+
+static void apply_batch(bool add)
+{
+    if (!g_modo_stock_limitado || g_monedaActiva < 0)
+    {
+        mostrar_error("Lote", "Carga una moneda en modo limitado.");
+        return;
+    }
+    if (!denominations_unchanged())
+    {
+        mostrar_error("Lote", "Denominaciones modificadas. Recarga antes de continuar.");
+        return;
+    }
+
+    OwnedArray deltas;
+    OwnedNumber total;
+    if (!read_counts(g_editBatch, deltas) || !total_value(deltas.value, &total.value))
+    {
+        mostrar_error("Lote", "Introduce una cantidad valida por denominacion.");
+        return;
+    }
+
+    int width = 0;
+    const auto render = [&] {
+        limpiar_resultado_cambio();
+        add_result(std::string(add ? "Entrada por lote: " : "Retirada por lote: ") +
+                   total.value.digits + " c", width);
+        for (size_t i = 0; i < g_denom.len; ++i)
+            if (!bigint_is_zero(&deltas.value.items[i]))
+                add_result(std::string(g_denom.items[i].digits) + " c: " +
+                           (add ? "+" : "-") + deltas.value.items[i].digits, width);
+        ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+    };
+    render();
+    if (bigint_is_zero(&total.value))
+    {
+        add_result("Lote vacio: stock sin cambios.", width);
+        return;
+    }
+
+    if (MessageBoxA(NULL, "Confirmar todas las cantidades del lote?",
+                    "Ajuste por lote", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES)
+    {
+        add_result("Operacion cancelada: stock sin cambios.", width);
+        return;
+    }
+
+    if (!denominations_unchanged() ||
+        !ajustar_stock_lote_transaccional(g_monedas[g_monedaActiva],
+                                        &deltas.value, add ? 1 : 0, &g_stock))
+    {
+        add_result("Lote rechazado: no se ha aplicado ninguna cantidad.", width);
+        mostrar_error("Lote", "Inventario insuficiente o modificado.");
+        return;
+    }
+
+    refrescar_lista_stock();
+    render();
+    add_result("Lote aplicado en una sola transaccion.", width);
+    SetWindowTextA(g_editBatch, "");
+}
+
+// Currency conversion is a preview, never a stock transaction. Use the same
+// exact decimal engine and offline fallback as the command-line interface.
+static void convert_currency()
+{
+    if (g_monedaActiva < 0 || !denominations_unchanged())
+    {
+        mostrar_error("Conversion", "Carga o recarga la moneda destino.");
+        return;
+    }
+
+    try
+    {
+        const std::string source_key = progvoraz_map_currency_key(read_edit(g_editFxFrom).c_str());
+        const std::string source = iso_code(source_key);
+        const std::string target = iso_code(g_monedas[g_monedaActiva]);
+        const std::string amount = read_edit(g_editFxAmount);
+        if (!es_numero(amount.c_str()) || source.empty() || target.empty())
+            throw std::invalid_argument("Moneda o monto invalido");
+
+        const char *mode = getenv("PROGVORAZ_EXCHANGE_SOURCE");
+        std::optional<std::string> remote;
+        if (!mode || strcmp(mode, "stub") != 0)
+            remote = fetch_reference_rate(source, target);
+        const DecimalRate rate = remote ? parse_decimal_rate(*remote, true)
+                                        : read_stub_rate(source, target);
+        const std::string converted = convert_cents(amount, rate);
+        OwnedNumber destination;
+        OwnedArray stock, solution;
+        if (!bigint_init(&destination.value, converted.c_str()))
+            throw std::runtime_error("Monto convertido invalido");
+
+        const bool limited = SendMessageA(g_checkFxStock, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        int solved;
+        if (limited)
+        {
+            if (!cargar_stock_moneda(g_monedas[g_monedaActiva], &stock.value) ||
+                stock.value.len != g_denom.len)
+                throw std::runtime_error("Inventario destino invalido");
+            solved = calcular_cambio_optimo_stock(&destination.value, &g_denom, &stock.value, &solution.value);
+        }
+        else
+            solved = calcular_cambio_optimo(&destination.value, &g_denom, &solution.value);
+
+        limpiar_resultado_cambio();
+        int width = 0;
+        add_result("Origen: " + source + " " + amount + " c", width);
+        add_result("Destino: " + target + " " + converted + " c", width);
+        add_result("Tasa exacta: " + rate.printable, width);
+        if (!solved)
+            add_result("Sin descomposicion exacta en moneda destino.", width);
+        else
+            for (size_t index = 0; index < solution.value.len; ++index)
+                if (!bigint_is_zero(&solution.value.items[index]))
+                    add_result(std::string(g_denom.items[index].digits) + " c -> " +
+                               solution.value.items[index].digits, width);
+        add_result("Conversion informativa: stock sin cambios.", width);
+        ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+    }
+    catch (const std::exception &error)
+    {
+        mostrar_error("Conversion", error.what());
+    }
+}
+
+// Read only the last 100 entries. Avoid constructing a list proportional to
+// the size of the audit file and preserve the original chronological order.
+static void show_history()
+{
+    std::ifstream input("historial.txt");
+    std::deque<std::string> entries;
+    std::string line;
+    while (std::getline(input, line))
+    {
+        if (entries.size() == 100)
+            entries.pop_front();
+        entries.push_back(line);
+    }
+    limpiar_resultado_cambio();
+    int width = 0;
+    if (input.bad())
+        add_result("No se pudo leer completamente el historial.", width);
+    if (entries.empty())
+        add_result("No hay transacciones registradas.", width);
+    else
+        for (const auto &entry : entries)
+            add_result(entry, width);
+    ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+}
+
+// Delegate to the existing protected CLI operations in-process. No shell
+// invocation or alternate file-write implementation is needed.
+static void run_global_operation(int id)
+{
+    const char *flag = nullptr;
+    const char *path = nullptr;
+    switch (id)
+    {
+    case ID_BTN_SNAPSHOT:
+        flag = "--snapshot-stock";
+        path = "stock_snapshot.txt";
+        break;
+    case ID_BTN_RESTORE:
+        if (MessageBoxA(NULL, "Restaurar el inventario desde el snapshot?",
+                        "Restaurar", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES)
+            return;
+        flag = "--restore-stock";
+        path = "stock_snapshot.txt";
+        break;
+    case ID_BTN_REPORT:
+        flag = "--export-report";
+        path = "reporte_global.txt";
+        break;
+    case ID_BTN_JSON:
+        flag = "--export-stock-json";
+        path = "stock_out.json";
+        break;
+    default:
+        return;
+    }
+
+    std::string program("progvoraz_gui"), option(flag), destination(path);
+    char *args[] = {program.data(), option.data(), destination.data(), nullptr};
+    if (run_portable_cli(3, args) != 0)
+    {
+        mostrar_error("Operacion rechazada", "No se pudo completar la operacion. El archivo protegido no se ha sobrescrito.");
+        return;
+    }
+
+    if (id == ID_BTN_RESTORE && g_monedaActiva >= 0)
+    {
+        if (!cargar_moneda_seleccionada())
+        {
+            liberar_datos_moneda();
+            refrescar_lista_stock();
+            mostrar_error("Restaurar", "Snapshot restaurado, pero no se pudo recargar la moneda.");
+            return;
+        }
+    }
+    limpiar_resultado_cambio();
+    int width = 0;
+    add_result(std::string(id == ID_BTN_RESTORE ? "Stock restaurado: " : "Archivo generado: ") + path, width);
+    ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+}
+
 static void crear_controles(HWND hwnd)
 {
     CreateWindowA("STATIC", "Panel Principal", WS_CHILD | WS_VISIBLE | SS_LEFT,
@@ -724,6 +972,36 @@ static void crear_controles(HWND hwnd)
                   485, 480, 160, 30, hwnd, (HMENU)ID_BTN_SPECIFIC, NULL, NULL);
     CreateWindowA("BUTTON", "Resumen stock", WS_CHILD | WS_VISIBLE,
                   665, 480, 160, 30, hwnd, (HMENU)ID_BTN_SUMMARY, NULL, NULL);
+    CreateWindowA("STATIC", "Lote: una cantidad por denominacion", WS_CHILD | WS_VISIBLE,
+                  485, 525, 340, 20, hwnd, NULL, NULL, NULL);
+    g_editBatch = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                                485, 550, 340, 24, hwnd, (HMENU)ID_EDIT_BATCH, NULL, NULL);
+    g_btnBatchAdd = CreateWindowA("BUTTON", "Anadir lote", WS_CHILD | WS_VISIBLE,
+                                  485, 585, 160, 30, hwnd, (HMENU)ID_BTN_BATCH_ADD, NULL, NULL);
+    g_btnBatchRemove = CreateWindowA("BUTTON", "Quitar lote", WS_CHILD | WS_VISIBLE,
+                                     665, 585, 160, 30, hwnd, (HMENU)ID_BTN_BATCH_REMOVE, NULL, NULL);
+    CreateWindowA("STATIC", "Conversion de divisas (destino: moneda cargada)", WS_CHILD | WS_VISIBLE,
+                  20, 650, 435, 20, hwnd, NULL, NULL, NULL);
+    CreateWindowA("STATIC", "Origen:", WS_CHILD | WS_VISIBLE, 20, 680, 60, 20, hwnd, NULL, NULL, NULL);
+    g_editFxFrom = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                                85, 677, 110, 24, hwnd, (HMENU)ID_EDIT_FX_FROM, NULL, NULL);
+    CreateWindowA("STATIC", "Centimos:", WS_CHILD | WS_VISIBLE, 205, 680, 70, 20, hwnd, NULL, NULL, NULL);
+    g_editFxAmount = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                                  280, 677, 180, 24, hwnd, (HMENU)ID_EDIT_FX_AMOUNT, NULL, NULL);
+    g_checkFxStock = CreateWindowA("BUTTON", "Usar stock destino", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                                   485, 677, 175, 24, hwnd, (HMENU)ID_CHECK_FX_STOCK, NULL, NULL);
+    CreateWindowA("BUTTON", "Convertir", WS_CHILD | WS_VISIBLE, 665, 675, 160, 30,
+                  hwnd, (HMENU)ID_BTN_FX, NULL, NULL);
+    CreateWindowA("BUTTON", "Historial", WS_CHILD | WS_VISIBLE,
+                  20, 715, 145, 30, hwnd, (HMENU)ID_BTN_HISTORY, NULL, NULL);
+    CreateWindowA("BUTTON", "Snapshot", WS_CHILD | WS_VISIBLE,
+                  180, 715, 145, 30, hwnd, (HMENU)ID_BTN_SNAPSHOT, NULL, NULL);
+    CreateWindowA("BUTTON", "Restaurar", WS_CHILD | WS_VISIBLE,
+                  340, 715, 145, 30, hwnd, (HMENU)ID_BTN_RESTORE, NULL, NULL);
+    CreateWindowA("BUTTON", "Informe", WS_CHILD | WS_VISIBLE,
+                  500, 715, 145, 30, hwnd, (HMENU)ID_BTN_REPORT, NULL, NULL);
+    CreateWindowA("BUTTON", "Exportar JSON", WS_CHILD | WS_VISIBLE,
+                  660, 715, 165, 30, hwnd, (HMENU)ID_BTN_JSON, NULL, NULL);
     configurar_modo_stock(1);
 }
 
@@ -786,6 +1064,26 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
             return 0;
         }
 
+        if (id == ID_BTN_HISTORY)
+        {
+            show_history();
+            return 0;
+        }
+        if (id >= ID_BTN_SNAPSHOT && id <= ID_BTN_JSON)
+        {
+            run_global_operation(id);
+            return 0;
+        }
+        if (id == ID_BTN_FX)
+        {
+            convert_currency();
+            return 0;
+        }
+        if (id == ID_BTN_BATCH_ADD || id == ID_BTN_BATCH_REMOVE)
+        {
+            apply_batch(id == ID_BTN_BATCH_ADD);
+            return 0;
+        }
         if (id == ID_BTN_SPECIFIC)
         {
             apply_specific();
@@ -855,7 +1153,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     hwnd = CreateWindowA("ProgVorazGUI", "ProgVoraz - Interfaz Grafica",
                          WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX,
-                         CW_USEDEFAULT, CW_USEDEFAULT, 865, 710,
+                         CW_USEDEFAULT, CW_USEDEFAULT, 865, 805,
                          NULL, NULL, hInstance, NULL);
 
     if (hwnd == NULL)
