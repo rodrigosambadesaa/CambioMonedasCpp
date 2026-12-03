@@ -35,6 +35,9 @@
 #define ID_EDIT_RETURNED 1018
 #define ID_BTN_SPECIFIC 1019
 #define ID_BTN_SUMMARY 1020
+#define ID_EDIT_BATCH 1021
+#define ID_BTN_BATCH_ADD 1022
+#define ID_BTN_BATCH_REMOVE 1023
 
 static HWND g_comboMoneda;
 static HWND g_listStock;
@@ -54,6 +57,9 @@ static HWND g_checkRegister;
 static HWND g_editPayment;
 static HWND g_editReceived;
 static HWND g_editReturned;
+static HWND g_editBatch;
+static HWND g_btnBatchAdd;
+static HWND g_btnBatchRemove;
 
 static char g_monedas[MAX_MONEDAS][MAX_NOMBRE];
 static int g_monedasCount = 0;
@@ -163,6 +169,9 @@ static void configurar_modo_stock(int limitado)
     EnableWindow(g_editCantidad, g_modo_stock_limitado);
     EnableWindow(g_btnAgregar, g_modo_stock_limitado);
     EnableWindow(g_btnQuitar, g_modo_stock_limitado);
+    EnableWindow(g_editBatch, g_modo_stock_limitado);
+    EnableWindow(g_btnBatchAdd, g_modo_stock_limitado);
+    EnableWindow(g_btnBatchRemove, g_modo_stock_limitado);
 }
 
 static void ajustar_scroll_horizontal_lista(HWND lista, int max_chars)
@@ -633,6 +642,83 @@ static void apply_specific()
         add_result("Intercambio validado sin modificar stock.", width);
 }
 
+// Verify denomination identity, not only count, before interpreting a vector
+// entered against the currently displayed ordering.
+static bool denominations_unchanged()
+{
+    if (g_monedaActiva < 0)
+        return false;
+    OwnedArray latest;
+    if (!cargar_denominaciones_moneda(g_monedas[g_monedaActiva], &latest.value) ||
+        latest.value.len != g_denom.len)
+        return false;
+    for (size_t i = 0; i < g_denom.len; ++i)
+        if (bigint_compare(&latest.value.items[i], &g_denom.items[i]) != 0)
+            return false;
+    return true;
+}
+
+static void apply_batch(bool add)
+{
+    if (!g_modo_stock_limitado || g_monedaActiva < 0)
+    {
+        mostrar_error("Lote", "Carga una moneda en modo limitado.");
+        return;
+    }
+    if (!denominations_unchanged())
+    {
+        mostrar_error("Lote", "Denominaciones modificadas. Recarga antes de continuar.");
+        return;
+    }
+
+    OwnedArray deltas;
+    OwnedNumber total;
+    if (!read_counts(g_editBatch, deltas) || !total_value(deltas.value, &total.value))
+    {
+        mostrar_error("Lote", "Introduce una cantidad valida por denominacion.");
+        return;
+    }
+
+    int width = 0;
+    const auto render = [&] {
+        limpiar_resultado_cambio();
+        add_result(std::string(add ? "Entrada por lote: " : "Retirada por lote: ") +
+                   total.value.digits + " c", width);
+        for (size_t i = 0; i < g_denom.len; ++i)
+            if (!bigint_is_zero(&deltas.value.items[i]))
+                add_result(std::string(g_denom.items[i].digits) + " c: " +
+                           (add ? "+" : "-") + deltas.value.items[i].digits, width);
+        ajustar_scroll_horizontal_lista(g_listResultado, width + 4);
+    };
+    render();
+    if (bigint_is_zero(&total.value))
+    {
+        add_result("Lote vacio: stock sin cambios.", width);
+        return;
+    }
+
+    if (MessageBoxA(NULL, "Confirmar todas las cantidades del lote?",
+                    "Ajuste por lote", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES)
+    {
+        add_result("Operacion cancelada: stock sin cambios.", width);
+        return;
+    }
+
+    if (!denominations_unchanged() ||
+        !ajustar_stock_lote_transaccional(g_monedas[g_monedaActiva],
+                                        &deltas.value, add ? 1 : 0, &g_stock))
+    {
+        add_result("Lote rechazado: no se ha aplicado ninguna cantidad.", width);
+        mostrar_error("Lote", "Inventario insuficiente o modificado.");
+        return;
+    }
+
+    refrescar_lista_stock();
+    render();
+    add_result("Lote aplicado en una sola transaccion.", width);
+    SetWindowTextA(g_editBatch, "");
+}
+
 static void crear_controles(HWND hwnd)
 {
     CreateWindowA("STATIC", "Panel Principal", WS_CHILD | WS_VISIBLE | SS_LEFT,
@@ -724,6 +810,14 @@ static void crear_controles(HWND hwnd)
                   485, 480, 160, 30, hwnd, (HMENU)ID_BTN_SPECIFIC, NULL, NULL);
     CreateWindowA("BUTTON", "Resumen stock", WS_CHILD | WS_VISIBLE,
                   665, 480, 160, 30, hwnd, (HMENU)ID_BTN_SUMMARY, NULL, NULL);
+    CreateWindowA("STATIC", "Lote: una cantidad por denominacion", WS_CHILD | WS_VISIBLE,
+                  485, 525, 340, 20, hwnd, NULL, NULL, NULL);
+    g_editBatch = CreateWindowA("EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                                485, 550, 340, 24, hwnd, (HMENU)ID_EDIT_BATCH, NULL, NULL);
+    g_btnBatchAdd = CreateWindowA("BUTTON", "Anadir lote", WS_CHILD | WS_VISIBLE,
+                                  485, 585, 160, 30, hwnd, (HMENU)ID_BTN_BATCH_ADD, NULL, NULL);
+    g_btnBatchRemove = CreateWindowA("BUTTON", "Quitar lote", WS_CHILD | WS_VISIBLE,
+                                     665, 585, 160, 30, hwnd, (HMENU)ID_BTN_BATCH_REMOVE, NULL, NULL);
     configurar_modo_stock(1);
 }
 
@@ -786,6 +880,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
             return 0;
         }
 
+        if (id == ID_BTN_BATCH_ADD || id == ID_BTN_BATCH_REMOVE)
+        {
+            apply_batch(id == ID_BTN_BATCH_ADD);
+            return 0;
+        }
         if (id == ID_BTN_SPECIFIC)
         {
             apply_specific();
