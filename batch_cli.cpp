@@ -234,6 +234,12 @@ void batch_process_files(const std::optional<std::string> &input,
         in = std::make_unique<std::ifstream>(*input);
         if (!*in) throw std::runtime_error("No se pudo leer " + *input);
     }
+    // Open the optional log before truncating a caller-owned output file.
+    // A bad log path must not destroy an existing successful CSV export.
+    if (auto path = logPath) {
+        log = std::make_unique<std::ofstream>(*path, std::ios::app);
+        if (!*log) throw std::runtime_error("No se pudo escribir log");
+    }
     if (auto path = outputPath) {
         if (input) {
             std::error_code error;
@@ -244,15 +250,20 @@ void batch_process_files(const std::optional<std::string> &input,
         out = std::make_unique<std::ofstream>(*path);
         if (!*out) throw std::runtime_error("No se pudo escribir " + *path);
     }
-    if (auto path = logPath) {
-        log = std::make_unique<std::ofstream>(*path, std::ios::app);
-        if (!*log) throw std::runtime_error("No se pudo escribir log");
-    }
     process_batch(in ? static_cast<std::istream&>(*in) : std::cin,
                   out ? static_cast<std::ostream&>(*out) : std::cout, log.get(),
                   english, denoms, stocks, operations);
-    if (out) {
-        out->flush();
-        if (!*out) throw std::runtime_error("No se pudo completar salida CSV");
+    // Explicit close observes errors that the stream destructor cannot report.
+    if (out)
+    {
+        out->close();
+        if (!*out)
+            throw std::runtime_error("No se pudo cerrar salida CSV");
+    }
+    if (log)
+    {
+        log->close();
+        if (!*log)
+            throw std::runtime_error("No se pudo cerrar log CSV");
     }
 }

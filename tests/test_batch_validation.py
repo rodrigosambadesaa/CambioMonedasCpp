@@ -75,6 +75,14 @@ def main():
         assert invalid.returncode == 0, invalid.stderr
         malformed = list(csv.reader(io.StringIO(invalid.stdout)))
         assert [row[3] for row in malformed[1:]] == ["ERROR", "ERROR", "ERROR", "OK total=2"], malformed
+        # A bare CR inside a record must never become a second operation.
+        # Send raw bytes to preserve the original line boundaries.
+        framing = subprocess.run(command,
+                                 input=b"a,euro,6,2\ra,euro,6,2\na,euro,6,2\r\na,euro,6,2",
+                                 cwd=root, capture_output=True, timeout=30)
+        assert framing.returncode == 0, framing.stderr
+        framed_rows = list(csv.reader(io.StringIO(framing.stdout.decode("utf-8"))))
+        assert [row[3] for row in framed_rows[1:]] == ["ERROR", "OK total=2", "OK total=2"], framed_rows
         (root / "monedas.txt").write_text("euro\n1\n", encoding="utf-8")
         (root / "stock.txt").write_text("euro\n1\n", encoding="utf-8")
         huge = "9" * 300
@@ -83,6 +91,15 @@ def main():
         assert large.returncode == 0, large.stderr
         row = list(csv.reader(io.StringIO(large.stdout)))[1]
         assert row[3] == "OK total=" + huge and row[4] == "1:" + huge + ";", row
+        # Invalid diagnostic destination must not truncate an existing export.
+        previous = root / "previous.csv"
+        previous.write_bytes(b"existing export\n")
+        file_command = command[:-1] + ["--input", "source.csv", "--output",
+                                     "previous.csv", "--log", "missing/diagnostics.log"]
+        (root / "source.csv").write_text("a,euro,1\n", encoding="utf-8")
+        bad_log = subprocess.run(file_command, cwd=root, capture_output=True, timeout=30)
+        assert bad_log.returncode != 0, bad_log.stdout
+        assert previous.read_bytes() == b"existing export\n"
         print(f"PASS: {len(CASES)} CSV rows, exact/range/mode contracts, untouched inventory")
 
 if __name__ == "__main__":
