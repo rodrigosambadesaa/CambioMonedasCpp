@@ -9,6 +9,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#include <cstdio>
 #endif
 #include <filesystem>
 #include <fstream>
@@ -209,6 +212,40 @@ void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
 namespace {
 // Publish a complete CSV beside its destination only after all processing
 // and diagnostic writes have succeeded. Never follow a destination link.
+// The CRT text mode may swallow Ctrl-Z or translate CRLF before parsing.
+// Restore caller-owned stdin on every return and exception.
+class BinaryBatchInput
+{
+#ifdef _WIN32
+    int previous_ = -1;
+#endif
+public:
+    explicit BinaryBatchInput(bool use_stdin)
+    {
+#ifdef _WIN32
+        if (use_stdin)
+        {
+            previous_ = _setmode(_fileno(stdin), _O_BINARY);
+            if (previous_ == -1)
+                throw std::runtime_error("No se pudo configurar entrada CSV binaria");
+        }
+#else
+        (void)use_stdin;
+#endif
+    }
+
+    BinaryBatchInput(const BinaryBatchInput &) = delete;
+    BinaryBatchInput &operator=(const BinaryBatchInput &) = delete;
+
+    ~BinaryBatchInput()
+    {
+#ifdef _WIN32
+        if (previous_ != -1)
+            (void)_setmode(_fileno(stdin), previous_);
+#endif
+    }
+};
+
 class StagedBatchOutput
 {
     fs::path target_, directory_, staged_;
@@ -313,7 +350,7 @@ void batch_process_files(const std::optional<std::string> &input,
         throw std::invalid_argument(
             "Entrada, salida o registro CSV usan una ruta protegida o compartida.");
     if (input) {
-        in = std::make_unique<std::ifstream>(*input);
+        in = std::make_unique<std::ifstream>(*input, std::ios::binary);
         if (!*in) throw std::runtime_error("No se pudo leer " + *input);
     }
     // Open the optional log before truncating a caller-owned output file.
@@ -333,6 +370,7 @@ void batch_process_files(const std::optional<std::string> &input,
         out = std::make_unique<std::ofstream>(staged->path());
         if (!*out) throw std::runtime_error("No se pudo escribir " + *path);
     }
+    BinaryBatchInput binary_input(!in);
     process_batch(in ? static_cast<std::istream&>(*in) : std::cin,
                   out ? static_cast<std::ostream&>(*out) : std::cout, log.get(),
                   english, denoms, stocks, operations);
