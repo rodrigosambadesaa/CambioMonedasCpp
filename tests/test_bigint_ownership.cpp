@@ -39,6 +39,27 @@ int main() {
     assert(bigint_array_set(&array, 0, &left));
     assert(bigint_array_create(&array, 2));
     assert(array.len == 2 && std::strcmp(array.items[0].digits, "0") == 0);
+    // The C and C++ public structs must reject invalid representations.
+    assert(bigint_init(&result, "777"));
+    assert(bigint_init(&remainder, "888"));
+    const char *invalid[] = {"", "x", "00", "-1", "1x", "\xff"};
+    for (const char *text : invalid)
+    {
+        BigInt malformed{const_cast<char *>(text)};
+        assert(!bigint_set(&result, &malformed));
+        assert(!bigint_add(&left, &malformed, &result));
+        assert(!bigint_subtract(&left, &malformed, &result));
+        assert(!bigint_multiply(&left, &malformed, &result));
+        assert(!bigint_divmod(&left, &malformed, &result, &remainder));
+        assert(std::strcmp(result.digits, "777") == 0);
+        assert(std::strcmp(remainder.digits, "888") == 0);
+    }
+    assert(!bigint_init(&result, "\xff"));
+    BigIntArray fresh{};
+    assert(bigint_array_resize(&fresh, 0));
+    assert(bigint_array_resize(&fresh, 3));
+    assert(fresh.len == 3 && std::strcmp(fresh.items[2].digits, "0") == 0);
+    bigint_array_free(&fresh);
     bigint_array_free(&array);
     bigint_array_free(&array);
     bigint_free(&source);

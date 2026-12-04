@@ -32,11 +32,21 @@ static int texto_valido_entero_no_negativo(const char *text)
 
     for (i = 0; text[i] != '\0'; i++)
     {
-        if (!isdigit((unsigned char)text[i]))
+        if (text[i] < '0' || text[i] > '9')
             return 0;
     }
 
     return 1;
+}
+
+/* The public struct owns a canonical ASCII decimal representation.
+ * Reject malformed operands at the arithmetic boundary, particularly
+ * noncanonical zero divisors that could break the long division invariant.
+ */
+static int bigint_valido(const BigInt *n)
+{
+    return n && texto_valido_entero_no_negativo(n->digits) &&
+        (n->digits[0] != '0' || n->digits[1] == '\0');
 }
 
 static char *normalizar(const char *text)
@@ -75,7 +85,7 @@ int bigint_set(BigInt *dest, const BigInt *src)
 {
     char *copia;
 
-    if (dest == NULL || src == NULL || src->digits == NULL)
+    if (dest == NULL || !bigint_valido(src))
         return 0;
 
     copia = duplicar(src->digits);
@@ -135,13 +145,15 @@ int bigint_add(const BigInt *a, const BigInt *b, BigInt *out)
     char *tmp;
     int carry = 0;
 
-    if (a == NULL || b == NULL || out == NULL || a->digits == NULL || b->digits == NULL)
+    if (out == NULL || !bigint_valido(a) || !bigint_valido(b))
         return 0;
 
     la = strlen(a->digits);
     lb = strlen(b->digits);
     maxlen = la > lb ? la : lb;
 
+    if (maxlen > SIZE_MAX - 2)
+        return 0;
     tmp = (char *)malloc(maxlen + 2);
     if (tmp == NULL)
         return 0;
@@ -180,7 +192,7 @@ int bigint_subtract(const BigInt *a, const BigInt *b, BigInt *out)
     char *tmp;
     int borrow = 0;
 
-    if (a == NULL || b == NULL || out == NULL || a->digits == NULL || b->digits == NULL)
+    if (out == NULL || !bigint_valido(a) || !bigint_valido(b))
         return 0;
 
     if (bigint_compare(a, b) < 0)
@@ -236,7 +248,7 @@ int bigint_multiply(const BigInt *a, const BigInt *b, BigInt *out)
     size_t n;
     char *tmp;
 
-    if (a == NULL || b == NULL || out == NULL || a->digits == NULL || b->digits == NULL)
+    if (out == NULL || !bigint_valido(a) || !bigint_valido(b))
         return 0;
 
     /* bigint_init replaces a live output safely, even for a zero product. */
@@ -324,7 +336,7 @@ int bigint_divmod(const BigInt *a, const BigInt *b, BigInt *quotient, BigInt *re
 
     if (a == NULL || b == NULL || quotient == NULL || remainder == NULL || quotient == remainder)
         return 0;
-    if (a->digits == NULL || b->digits == NULL)
+    if (!bigint_valido(a) || !bigint_valido(b))
         return 0;
     if (bigint_is_zero(b))
         return 0;
