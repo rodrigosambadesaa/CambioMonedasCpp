@@ -14,6 +14,9 @@ typedef struct
     size_t len;
 } BigIntArray;
 
+/* Initialize from nonempty ASCII decimal digits; normalize leading zeros.
+ * Arithmetic operands must be initialized canonical nonnegative numbers.
+ * Failed arithmetic operations leave initialized destinations unchanged. */
 int bigint_init(BigInt *n, const char *text);
 int bigint_set(BigInt *dest, const BigInt *src);
 void bigint_free(BigInt *n);
@@ -30,7 +33,8 @@ int bigint_divmod(const BigInt *a, const BigInt *b, BigInt *quotient, BigInt *re
 
 int bigint_array_create(BigIntArray *arr, size_t len);
 int bigint_array_set(BigIntArray *arr, size_t idx, const BigInt *value);
-/* Redimensiona y conserva los BigInt existentes, liberando los descartados. */
+/* Resize, preserving retained values and ownership on success.
+ * Failure leaves the original array unchanged. A zero-length array is valid. */
 int bigint_array_resize(BigIntArray *arr, size_t new_len);
 void bigint_array_free(BigIntArray *arr);
 
