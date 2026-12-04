@@ -177,6 +177,11 @@ jobs:
           $conversion = .\progvoraz.exe --convert EUR USD 100 | Out-String
           if ($conversion -notmatch 'Destino=109') { throw 'FX parity regression' }
 
+      - name: Strict CSV byte framing (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python tests/test_batch_validation.py ./progvoraz.exe
+
       - name: HTTP loopback integration (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
