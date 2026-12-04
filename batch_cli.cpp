@@ -3,6 +3,13 @@
 #include "logger.h"
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -199,12 +206,87 @@ void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
         throw std::runtime_error("No se pudo completar salida CSV");
 }
 
+namespace {
+// Publish a complete CSV beside its destination only after all processing
+// and diagnostic writes have succeeded. Never follow a destination link.
+class StagedBatchOutput
+{
+    fs::path target_, directory_, staged_;
+public:
+    explicit StagedBatchOutput(const std::string &destination)
+        : target_(fs::absolute(destination).lexically_normal())
+    {
+        if (destination.empty())
+            throw std::invalid_argument("Destino CSV vacio");
+        validate_target();
+        for (unsigned attempt = 0; attempt < 32; ++attempt)
+        {
+            const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+            auto candidate = target_.parent_path() / (".progvoraz-batch-" +
+                std::to_string(nonce) + "-" + std::to_string(attempt));
+            std::error_code error;
+            if (fs::create_directory(candidate, error))
+            {
+                directory_ = std::move(candidate);
+                break;
+            }
+            if (error && error != std::errc::file_exists)
+                throw fs::filesystem_error("No se pudo crear temporal CSV", candidate, error);
+        }
+        if (directory_.empty())
+            throw std::runtime_error("No se pudo crear temporal CSV unico");
+        try { staged_ = directory_ / "content"; }
+        catch (...) { cleanup(); throw; }
+    }
+
+    StagedBatchOutput(const StagedBatchOutput &) = delete;
+    StagedBatchOutput &operator=(const StagedBatchOutput &) = delete;
+    ~StagedBatchOutput() { cleanup(); }
+
+    const fs::path &path() const { return staged_; }
+
+    void publish()
+    {
+        validate_target();
+#ifdef _WIN32
+        if (!MoveFileExW(staged_.c_str(), target_.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            throw std::system_error(static_cast<int>(GetLastError()),
+                std::system_category(), "No se pudo publicar CSV");
+#else
+        fs::rename(staged_, target_);
+#endif
+    }
+
+private:
+    void validate_target() const
+    {
+        std::error_code error;
+        const auto status = fs::symlink_status(target_, error);
+        if (error && error != std::errc::no_such_file_or_directory)
+            throw fs::filesystem_error("No se pudo validar destino CSV", target_, error);
+        if (fs::exists(status) && !fs::is_regular_file(status))
+            throw std::invalid_argument("Destino CSV no es un archivo regular");
+    }
+
+    void cleanup() noexcept
+    {
+        if (!directory_.empty())
+        {
+            std::error_code ignored;
+            fs::remove_all(directory_, ignored);
+        }
+    }
+};
+}
+
 void batch_process_files(const std::optional<std::string> &input,
                          const std::optional<std::string> &outputPath,
                          const std::optional<std::string> &logPath, bool english,
                          const BatchBlocks &denoms, const BatchBlocks &stocks,
                          const BatchOperations &operations)
 {
+    std::unique_ptr<StagedBatchOutput> staged;
     std::unique_ptr<std::ifstream> in;
     std::unique_ptr<std::ofstream> out, log;
     auto sameBatchFile=[](const std::string &a,const std::string &b) {
@@ -247,7 +329,8 @@ void batch_process_files(const std::optional<std::string> &input,
                 throw std::invalid_argument(
                     "Entrada y salida CSV apuntan al mismo archivo; no se sobrescribe.");
         }
-        out = std::make_unique<std::ofstream>(*path);
+        staged = std::make_unique<StagedBatchOutput>(*path);
+        out = std::make_unique<std::ofstream>(staged->path());
         if (!*out) throw std::runtime_error("No se pudo escribir " + *path);
     }
     process_batch(in ? static_cast<std::istream&>(*in) : std::cin,
@@ -265,5 +348,15 @@ void batch_process_files(const std::optional<std::string> &input,
         log->close();
         if (!*log)
             throw std::runtime_error("No se pudo cerrar log CSV");
+    }
+    if (staged)
+    {
+        // Recheck identity just before publication. Atomic rename also
+        // cannot truncate the inode behind a newly introduced hardlink.
+        if (touchesProtectedData(outputPath) ||
+            (input && sameBatchFile(*input, *outputPath)) ||
+            (logPath && sameBatchFile(*logPath, *outputPath)))
+            throw std::invalid_argument("Destino CSV cambio durante el procesamiento");
+        staged->publish();
     }
 }

@@ -100,6 +100,13 @@ def main():
         bad_log = subprocess.run(file_command, cwd=root, capture_output=True, timeout=30)
         assert bad_log.returncode != 0, bad_log.stdout
         assert previous.read_bytes() == b"existing export\n"
+        if sys.platform.startswith("linux") and Path("/dev/full").exists():
+            failed = subprocess.run(command[:-1] + ["--input", "source.csv", "--output",
+                                    "previous.csv", "--log", "/dev/full"],
+                                    cwd=root, capture_output=True, timeout=30)
+            assert failed.returncode != 0, failed.stdout
+            assert previous.read_bytes() == b"existing export\n"
+        assert not list(root.glob(".progvoraz-batch-*")), "staging directory leaked"
         print(f"PASS: {len(CASES)} CSV rows, exact/range/mode contracts, untouched inventory")
 
 if __name__ == "__main__":
