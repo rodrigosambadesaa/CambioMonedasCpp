@@ -31,7 +31,45 @@ static void test_bigint_word_division()
     bigint_free(&expected);
 }
 
+static void test_bigint_general_division_buffers()
+{
+    BigInt divisor{}, expected{}, dividend{}, rest{}, one{}, q{}, r{};
+    std::string divisor_text(128, '9'), quotient_text;
+    for (size_t i = 0; i < 300; ++i)
+        quotient_text += static_cast<char>('0' + (i % 9) + 1);
+
+    assert(bigint_init(&divisor, divisor_text.c_str()));
+    assert(bigint_init(&expected, quotient_text.c_str()));
+    assert(bigint_init(&one, "1"));
+    assert(bigint_subtract(&divisor, &one, &rest));
+    assert(bigint_multiply(&divisor, &expected, &dividend));
+    assert(bigint_add(&dividend, &rest, &dividend));
+    assert(bigint_divmod(&dividend, &divisor, &q, &r));
+    assert(std::strcmp(q.digits, expected.digits) == 0);
+    assert(std::strcmp(r.digits, rest.digits) == 0);
+
+    assert(bigint_divmod(&rest, &divisor, &q, &r));
+    assert(bigint_is_zero(&q));
+    assert(std::strcmp(r.digits, rest.digits) == 0);
+    assert(bigint_divmod(&divisor, &divisor, &q, &r));
+    assert(std::strcmp(q.digits, "1") == 0 && bigint_is_zero(&r));
+
+    // Swapped aliases must not overwrite an unread operand.
+    assert(bigint_divmod(&dividend, &divisor, &divisor, &dividend));
+    assert(std::strcmp(divisor.digits, expected.digits) == 0);
+    assert(std::strcmp(dividend.digits, rest.digits) == 0);
+
+    bigint_free(&divisor);
+    bigint_free(&expected);
+    bigint_free(&dividend);
+    bigint_free(&rest);
+    bigint_free(&one);
+    bigint_free(&q);
+    bigint_free(&r);
+}
+
 int main() {
+    test_bigint_general_division_buffers();
     test_bigint_word_division();
     BigInt source{}, left{}, zero{}, result{}, quotient{}, remainder{};
     assert(bigint_init(&source, "001234567890123456789012345678901234567890"));

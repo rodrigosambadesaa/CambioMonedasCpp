@@ -398,116 +398,153 @@ static int dividir_uint32(const BigInt *dividend, uint32_t divisor,
     return 1;
 }
 
-/* Long division: rem < divisor after every consumed digit, so each quotient
- * digit takes at most nine subtraction iterations. Prepare both outputs
- * before committing either; two distinct output objects are mandatory. */
+/* Compare normalized decimal buffers with their known lengths. The long
+ * division loop already guarantees canonical digits, so repeatedly calling
+ * the public validating API would only rescan the same memory.
+ */
+static int comparar_digitos(const char *left, size_t left_len,
+                            const char *right, size_t right_len)
+{
+    if (left_len != right_len)
+        return left_len < right_len ? -1 : 1;
+    return memcmp(left, right, left_len);
+}
+
+/* Strip redundant leading zeros without allocating. The supplied length
+ * includes digits only; the terminator is copied as part of the move.
+ */
+static size_t normalizar_en_buffer(char *digits, size_t length)
+{
+    size_t first = 0;
+    while (first + 1 < length && digits[first] == '0')
+        ++first;
+    if (first)
+        memmove(digits, digits + first, length - first + 1);
+    return length - first;
+}
+
+/* Subtract divisor from the mutable remainder in place. The caller has
+ * proved remainder >= divisor; no unsigned index can underflow, and a
+ * final borrow is impossible for canonical decimal operands.
+ */
+static size_t restar_en_buffer(char *rest, size_t rest_len,
+                               const char *divisor, size_t divisor_len)
+{
+    size_t i = rest_len;
+    size_t j = divisor_len;
+    int borrow = 0;
+    while (i > 0)
+    {
+        --i;
+        int right = j ? divisor[--j] - '0' : 0;
+        int digit = rest[i] - '0' - right - borrow;
+        borrow = digit < 0;
+        if (borrow)
+            digit += 10;
+        rest[i] = (char)('0' + digit);
+    }
+    return normalizar_en_buffer(rest, rest_len);
+}
+
+/* General decimal long division with reusable storage.
+ *
+ * Invariant: before consuming each input digit, 0 <= remainder < divisor.
+ * Appending the next digit computes remainder*10 + digit exactly, requiring
+ * at most one more digit than the divisor. At most nine subtractions are
+ * needed to restore the invariant and determine the next quotient digit.
+ *
+ * Both buffers are allocated before entering the loop. There are no
+ * per-digit allocations, temporary BigInts or repeated multiplications.
+ * Auxiliary storage is O(dividend digits + min(dividend digits, divisor
+ * digits)); the remainder buffer never grows with the quotient.
+ *
+ * The caller's operands and destinations stay intact until the complete
+ * quotient and remainder have been obtained. This permits either output
+ * to alias an input, as long as quotient and remainder are distinct.
+ */
+static int dividir_decimal(const BigInt *a, const BigInt *b,
+                           BigInt *quotient, BigInt *remainder)
+{
+    const size_t la = strlen(a->digits);
+    const size_t lb = strlen(b->digits);
+    const size_t shorter = la < lb ? la : lb;
+    if (la == SIZE_MAX || shorter > SIZE_MAX - 2)
+        return 0;
+
+    char *qdigits = (char *)malloc(la + 1);
+    if (!qdigits)
+        return 0;
+
+    /* Capacity includes one possible extra digit and the NUL terminator. */
+    const size_t capacity = shorter + 2;
+    char *rest = (char *)malloc(capacity);
+    if (!rest)
+    {
+        free(qdigits);
+        return 0;
+    }
+
+    size_t rest_len = 1;
+    rest[0] = '0';
+    rest[1] = '\0';
+
+    for (size_t i = 0; i < la; ++i)
+    {
+        if (rest_len == 1 && rest[0] == '0')
+        {
+            rest[0] = a->digits[i];
+        }
+        else
+        {
+            /* The invariant guarantees room; keep the defensive check
+             * so an internal regression cannot write outside the buffer. */
+            if (rest_len >= capacity - 1)
+                goto fail;
+            rest[rest_len++] = a->digits[i];
+            rest[rest_len] = '\0';
+        }
+
+        unsigned qdigit = 0;
+        while (comparar_digitos(rest, rest_len, b->digits, lb) >= 0)
+        {
+            if (qdigit == 9)
+                goto fail; /* A tenth subtraction violates the invariant. */
+            rest_len = restar_en_buffer(rest, rest_len, b->digits, lb);
+            ++qdigit;
+        }
+        qdigits[i] = (char)('0' + qdigit);
+    }
+
+    qdigits[la] = '\0';
+    normalizar_en_buffer(qdigits, la);
+
+    /* No further fallible operations after the commit point. */
+    bigint_free(quotient);
+    bigint_free(remainder);
+    quotient->digits = qdigits;
+    remainder->digits = rest;
+    return 1;
+
+fail:
+    free(qdigits);
+    free(rest);
+    return 0;
+}
+
+/* Divide canonical, nonnegative operands without narrowing their value.
+ * The word path is linear; all other divisors use the reusable buffers.
+ */
 int bigint_divmod(const BigInt *a, const BigInt *b, BigInt *quotient, BigInt *remainder)
 {
-    size_t la;
-    char *qdigits;
-    BigInt rem = {0};
-    BigInt d = {0};
-    BigInt ten = {0};
-    int ok = 0;
+    if (!quotient || !remainder || quotient == remainder ||
+        !bigint_valido(a) || !bigint_valido(b) || bigint_is_zero(b))
+        return 0;
 
-    if (a == NULL || b == NULL || quotient == NULL || remainder == NULL || quotient == remainder)
-        return 0;
-    if (!bigint_valido(a) || !bigint_valido(b))
-        return 0;
-    if (bigint_is_zero(b))
-        return 0;
     uint32_t small_divisor;
     if (divisor_uint32(b, &small_divisor))
         return dividir_uint32(a, small_divisor, quotient, remainder);
 
-    if (!bigint_init(&rem, "0"))
-        return 0;
-    if (!bigint_set(&d, b))
-    {
-        bigint_free(&rem);
-        return 0;
-    }
-    if (!bigint_init(&ten, "10"))
-    {
-        bigint_free(&rem);
-        bigint_free(&d);
-        return 0;
-    }
-
-    la = strlen(a->digits);
-    qdigits = (char *)malloc(la + 1);
-    if (qdigits == NULL)
-        goto cleanup;
-
-    for (size_t i = 0; i < la; i++)
-    {
-        BigInt rem10 = {0};
-        BigInt digit = {0};
-        BigInt nuevoRem = {0};
-        int qd = 0;
-        char digTxt[2];
-
-        digTxt[0] = a->digits[i];
-        digTxt[1] = '\0';
-
-        if (!bigint_multiply(&rem, &ten, &rem10))
-            goto cleanup;
-        if (!bigint_init(&digit, digTxt))
-        {
-            bigint_free(&rem10);
-            goto cleanup;
-        }
-        if (!bigint_add(&rem10, &digit, &nuevoRem))
-        {
-            bigint_free(&rem10);
-            bigint_free(&digit);
-            goto cleanup;
-        }
-        bigint_free(&rem);
-        rem = nuevoRem;
-        bigint_free(&rem10);
-        bigint_free(&digit);
-
-        while (bigint_compare(&rem, &d) >= 0)
-        {
-            BigInt tmp = {0};
-            if (!bigint_subtract(&rem, &d, &tmp))
-                goto cleanup;
-            bigint_free(&rem);
-            rem = tmp;
-            qd++;
-        }
-
-        qdigits[i] = (char)('0' + qd);
-    }
-
-    qdigits[la] = '\0';
-
-    {
-        BigInt qtmp = {0};
-        BigInt rtmp = {0};
-        char *nq = normalizar(qdigits);
-        if (nq == NULL)
-            goto cleanup;
-        qtmp.digits = nq;
-        if (!bigint_set(&rtmp, &rem) && !bigint_init(&rtmp, rem.digits))
-        {
-            bigint_free(&qtmp);
-            goto cleanup;
-        }
-        bigint_free(quotient);
-        bigint_free(remainder);
-        *quotient = qtmp;
-        *remainder = rtmp;
-        ok = 1;
-    }
-
-cleanup:
-    free(qdigits);
-    bigint_free(&ten);
-    bigint_free(&rem);
-    bigint_free(&d);
-    return ok;
+    return dividir_decimal(a, b, quotient, remainder);
 }
 
 int bigint_array_create(BigIntArray *arr, size_t len)
