@@ -322,6 +322,82 @@ int bigint_multiply(const BigInt *a, const BigInt *b, BigInt *out)
     return 1;
 }
 
+/* Fast path for a positive divisor fitting in 32 bits. Parsing is exact
+ * and stops at overflow, leaving the general arbitrary-precision path
+ * available. Valid canonical operands are checked by the public entry.
+ */
+static int divisor_uint32(const BigInt *divisor, uint32_t *value)
+{
+    uint32_t parsed = 0;
+    for (const char *p = divisor->digits; *p; ++p)
+    {
+        uint32_t digit = (uint32_t)(*p - '0');
+        if (parsed > (UINT32_MAX - digit) / 10u)
+            return 0;
+        parsed = parsed * 10u + digit;
+    }
+    *value = parsed;
+    return parsed != 0;
+}
+
+/* Decimal long division with a bounded machine-word remainder. The invariant
+ * 0 <= rest < divisor ensures rest*10+digit fits in uint64_t, even for
+ * UINT32_MAX. Each quotient digit is in [0,9]. There are no per-digit
+ * allocations, and the original operands stay alive until both outputs
+ * have been prepared, including when quotient/remainder alias the inputs.
+ */
+static int dividir_uint32(const BigInt *dividend, uint32_t divisor,
+                          BigInt *quotient, BigInt *remainder)
+{
+    size_t length = strlen(dividend->digits);
+    if (length == SIZE_MAX)
+        return 0;
+
+    char *digits = (char *)malloc(length + 1);
+    if (!digits)
+        return 0;
+
+    uint64_t rest = 0;
+    for (size_t i = 0; i < length; ++i)
+    {
+        uint64_t current = rest * 10u +
+                           (uint64_t)(dividend->digits[i] - '0');
+        digits[i] = (char)('0' + current / divisor);
+        rest = current % divisor;
+    }
+    digits[length] = '\0';
+
+    /* Remove leading zeros in place; preserve one digit for zero. */
+    size_t first = 0;
+    while (first + 1 < length && digits[first] == '0')
+        ++first;
+    if (first)
+        memmove(digits, digits + first, length - first + 1);
+
+    /* A uint32 remainder needs at most ten decimal digits plus NUL. */
+    char remainder_text[11];
+    size_t offset = sizeof(remainder_text) - 1;
+    remainder_text[offset] = '\0';
+    do
+    {
+        remainder_text[--offset] = (char)('0' + rest % 10u);
+        rest /= 10u;
+    } while (rest);
+
+    BigInt staged_remainder = {0};
+    if (!bigint_init(&staged_remainder, remainder_text + offset))
+    {
+        free(digits);
+        return 0;
+    }
+
+    bigint_free(quotient);
+    bigint_free(remainder);
+    quotient->digits = digits;
+    *remainder = staged_remainder;
+    return 1;
+}
+
 /* Long division: rem < divisor after every consumed digit, so each quotient
  * digit takes at most nine subtraction iterations. Prepare both outputs
  * before committing either; two distinct output objects are mandatory. */
@@ -340,6 +416,9 @@ int bigint_divmod(const BigInt *a, const BigInt *b, BigInt *quotient, BigInt *re
         return 0;
     if (bigint_is_zero(b))
         return 0;
+    uint32_t small_divisor;
+    if (divisor_uint32(b, &small_divisor))
+        return dividir_uint32(a, small_divisor, quotient, remainder);
 
     if (!bigint_init(&rem, "0"))
         return 0;

@@ -4,7 +4,35 @@
 #include <iostream>
 #include <string>
 
+static void test_bigint_word_division()
+{
+    BigInt a{}, b{}, q{}, r{}, expected{};
+    std::string huge(10000, '9'), ones(10000, '1');
+    assert(bigint_init(&a, huge.c_str()) && bigint_init(&b, "9"));
+    assert(bigint_divmod(&a, &b, &q, &r));
+    assert(std::string(q.digits) == ones && std::strcmp(r.digits, "0") == 0);
+
+    assert(bigint_init(&expected, "123456789012345678901234567890"));
+    const char *divisors[] = {"1", "4294967295", "4294967296"};
+    const char *remainders[] = {"0", "4294967294", "4294967295"};
+    for (size_t i = 0; i < 3; ++i)
+    {
+        assert(bigint_init(&b, divisors[i]) && bigint_init(&r, remainders[i]));
+        assert(bigint_multiply(&expected, &b, &a) && bigint_add(&a, &r, &a));
+        assert(bigint_divmod(&a, &b, &a, &b));
+        assert(std::strcmp(a.digits, expected.digits) == 0);
+        assert(std::strcmp(b.digits, remainders[i]) == 0);
+    }
+
+    bigint_free(&a);
+    bigint_free(&b);
+    bigint_free(&q);
+    bigint_free(&r);
+    bigint_free(&expected);
+}
+
 int main() {
+    test_bigint_word_division();
     BigInt source{}, left{}, zero{}, result{}, quotient{}, remainder{};
     assert(bigint_init(&source, "001234567890123456789012345678901234567890"));
     assert(bigint_init(&left, "777"));
