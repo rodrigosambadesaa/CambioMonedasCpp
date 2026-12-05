@@ -23,32 +23,27 @@ int cargar_stock_moneda(const char *nombreMoneda, BigIntArray *resultado);
  */
 int actualizar_stock_moneda(const char *nombreMoneda, const BigIntArray *stock);
 
-
 /* Valida longitudes, denominaciones positivas y orden descendente estricto. */
 int validar_consistencia_moneda(const char *nombreMoneda);
 
 /* Consumo y ajustes de inventario desde el stock persistido con bloqueo. */
-int consumir_stock_moneda_transaccional(const char *nombreMoneda,
-                                       const BigIntArray *consumo,
-                                       BigIntArray *stock_actualizado);
-int ajustar_stock_moneda_transaccional(const char *nombreMoneda, size_t indice,
-                                      const BigInt *delta, int esSuma,
-                                      BigIntArray *stock_actualizado);
+int consumir_stock_moneda_transaccional(const char *nombreMoneda, const BigIntArray *consumo,
+                                        BigIntArray *stock_actualizado);
+int ajustar_stock_moneda_transaccional(const char *nombreMoneda, size_t indice, const BigInt *delta,
+                                       int esSuma, BigIntArray *stock_actualizado);
 
 /* Ajuste atomico de todas las denominaciones; conserva el resultado si falla. */
-int ajustar_stock_lote_transaccional(const char *nombreMoneda,
-                                     const BigIntArray *deltas, int esSuma,
-                                     BigIntArray *stock_actualizado);
+int ajustar_stock_lote_transaccional(const char *nombreMoneda, const BigIntArray *deltas,
+                                     int esSuma, BigIntArray *stock_actualizado);
 
 /* Cambio de caja: recibe piezas y entrega otras por el mismo valor
  * dentro de una única transacción. No modifica stock ante errores.
  */
-int intercambiar_stock_moneda_transaccional(const char *nombreMoneda,
-            const BigIntArray *recibidas, const BigIntArray *entregadas,
-            BigIntArray *stock_actualizado);
+int intercambiar_stock_moneda_transaccional(const char *nombreMoneda, const BigIntArray *recibidas,
+                                            const BigIntArray *entregadas,
+                                            BigIntArray *stock_actualizado);
 
 /* Restaurar el snapshot validado bajo el mismo bloqueo de las transacciones. */
 int restaurar_snapshot_stock_transaccional(const char *rutaSnapshot);
 
 #endif
-

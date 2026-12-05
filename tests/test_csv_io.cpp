@@ -7,8 +7,11 @@
 
 class RejectWrites : public std::streambuf
 {
-protected:
-    int_type overflow(int_type) override { return traits_type::eof(); }
+  protected:
+    int_type overflow(int_type) override
+    {
+        return traits_type::eof();
+    }
 };
 
 int main()
@@ -20,14 +23,26 @@ int main()
     std::ostringstream failed;
     failed.setstate(std::ios::badbit);
     bool rejected = false;
-    try { csv_row(failed, {"field"}); }
-    catch (const std::runtime_error &) { rejected = true; }
+    try
+    {
+        csv_row(failed, {"field"});
+    }
+    catch (const std::runtime_error &)
+    {
+        rejected = true;
+    }
     assert(rejected);
 
     RejectWrites buffer;
     std::ostream broken(&buffer);
     rejected = false;
-    try { csv_row(broken, {"field"}); }
-    catch (const std::runtime_error &) { rejected = true; }
+    try
+    {
+        csv_row(broken, {"field"});
+    }
+    catch (const std::runtime_error &)
+    {
+        rejected = true;
+    }
     assert(rejected);
 }

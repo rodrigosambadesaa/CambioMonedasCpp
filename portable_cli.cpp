@@ -50,36 +50,52 @@ extern char **environ;
 #endif
 
 namespace fs = std::filesystem;
-namespace {
+namespace
+{
 
 using Blocks = BatchBlocks;
 
-bool numeric(const std::string &s) {
-    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c){return std::isdigit(c) != 0;});
+bool numeric(const std::string &s)
+{
+    return !s.empty() &&
+           std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
 }
 
-std::string lowercase(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c){return static_cast<char>(std::tolower(c));});
+std::string lowercase(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
 }
 
-std::string currency(std::string name) {
+std::string currency(std::string name)
+{
     name = lowercase(name);
     std::replace(name.begin(), name.end(), '-', '_');
     std::replace(name.begin(), name.end(), ' ', '_');
-    if (name == "eur" || name == "euros") return "euro";
-    if (name == "usd" || name == "dollar" || name == "dolares") return "dolar";
-    if (name == "jpy" || name == "yenes") return "yen";
-    if (name == "gbp" || name == "libras") return "libra";
-    if (name == "chf") return "franco_suizo";
-    if (name == "cad") return "dolar_canadiense";
-    if (name == "aud") return "dolar_australiano";
-    if (name == "cny" || name == "rmb") return "yuan_chino";
-    if (name == "mxn") return "peso_mexicano";
+    if (name == "eur" || name == "euros")
+        return "euro";
+    if (name == "usd" || name == "dollar" || name == "dolares")
+        return "dolar";
+    if (name == "jpy" || name == "yenes")
+        return "yen";
+    if (name == "gbp" || name == "libras")
+        return "libra";
+    if (name == "chf")
+        return "franco_suizo";
+    if (name == "cad")
+        return "dolar_canadiense";
+    if (name == "aud")
+        return "dolar_australiano";
+    if (name == "cny" || name == "rmb")
+        return "yuan_chino";
+    if (name == "mxn")
+        return "peso_mexicano";
     return name;
 }
 
-Blocks read_blocks(const fs::path &path, bool stock = false) {
+Blocks read_blocks(const fs::path &path, bool stock = false)
+{
     std::ifstream file;
     // Windows may briefly deny opening stock.txt during a replacement.
     // POSIX rename does not have this transient missing-file window; retrying
@@ -89,9 +105,11 @@ Blocks read_blocks(const fs::path &path, bool stock = false) {
 #else
     constexpr int maxAttempts = 1;
 #endif
-    for (int attempt=0; attempt<maxAttempts; ++attempt) {
+    for (int attempt = 0; attempt < maxAttempts; ++attempt)
+    {
         file.open(path);
-        if (file.is_open()) break;
+        if (file.is_open())
+            break;
         file.clear();
 #ifdef _WIN32
         if (attempt + 1 < maxAttempts)
@@ -102,97 +120,142 @@ Blocks read_blocks(const fs::path &path, bool stock = false) {
         throw std::runtime_error("No se pudo abrir " + path.string());
     Blocks result;
     std::string current, token;
-    while (file >> token) {
-        if (numeric(token) || stock && token == "-1") {
-            if (current.empty()) throw std::runtime_error("Formato de archivo invalido");
+    while (file >> token)
+    {
+        if (numeric(token) || stock && token == "-1")
+        {
+            if (current.empty())
+                throw std::runtime_error("Formato de archivo invalido");
             result[current].push_back(token == "-1" ? "0" : token);
-        } else {
+        }
+        else
+        {
             current = currency(token);
-            if (result.contains(current)) throw std::runtime_error("Bloque de moneda duplicado");
+            if (result.contains(current))
+                throw std::runtime_error("Bloque de moneda duplicado");
             result[current] = {};
         }
     }
     return result;
 }
 
-bool valid(const std::string &key, const Blocks &denoms, const Blocks &stocks) {
+bool valid(const std::string &key, const Blocks &denoms, const Blocks &stocks)
+{
     return valid_currency_blocks(key, denoms, stocks);
 }
 
-struct OwnedInt {
+struct OwnedInt
+{
     BigInt value{nullptr};
-    explicit OwnedInt(const std::string &text) {
-        if (!bigint_init(&value, text.c_str())) throw std::runtime_error("BigInt invalido: " + text);
+    explicit OwnedInt(const std::string &text)
+    {
+        if (!bigint_init(&value, text.c_str()))
+            throw std::runtime_error("BigInt invalido: " + text);
     }
-    ~OwnedInt() { bigint_free(&value); }
+    ~OwnedInt()
+    {
+        bigint_free(&value);
+    }
     OwnedInt(const OwnedInt &) = delete;
     OwnedInt &operator=(const OwnedInt &) = delete;
 };
 
-struct OwnedArray {
+struct OwnedArray
+{
     BigIntArray value{};
-    explicit OwnedArray(const std::vector<std::string> &numbers) {
-        if (!bigint_array_create(&value, numbers.size())) throw std::bad_alloc();
-        try {
-            for (size_t i = 0; i < numbers.size(); ++i) {
+    explicit OwnedArray(const std::vector<std::string> &numbers)
+    {
+        if (!bigint_array_create(&value, numbers.size()))
+            throw std::bad_alloc();
+        try
+        {
+            for (size_t i = 0; i < numbers.size(); ++i)
+            {
                 OwnedInt number(numbers[i]);
-                if (!bigint_array_set(&value, i, &number.value)) throw std::bad_alloc();
+                if (!bigint_array_set(&value, i, &number.value))
+                    throw std::bad_alloc();
             }
-        } catch (...) { bigint_array_free(&value); throw; }
+        }
+        catch (...)
+        {
+            bigint_array_free(&value);
+            throw;
+        }
     }
     OwnedArray() = default;
-    ~OwnedArray() { bigint_array_free(&value); }
+    ~OwnedArray()
+    {
+        bigint_array_free(&value);
+    }
     OwnedArray(const OwnedArray &) = delete;
     OwnedArray &operator=(const OwnedArray &) = delete;
 };
 
 /* Scope-bound BigInt ownership also covers exceptions from std::string.
    Manual bigint_free after constructing the std::string is not exception-safe. */
-struct OwnedResult {
+struct OwnedResult
+{
     BigInt value{};
-    ~OwnedResult() { bigint_free(&value); }
+    ~OwnedResult()
+    {
+        bigint_free(&value);
+    }
     OwnedResult(const OwnedResult &) = delete;
     OwnedResult &operator=(const OwnedResult &) = delete;
     OwnedResult() = default;
 };
 
-std::string decimal_add(const std::string &a, const std::string &b) {
+std::string decimal_add(const std::string &a, const std::string &b)
+{
     OwnedInt left(a), right(b);
     OwnedResult sum;
-    if (!bigint_add(&left.value, &right.value, &sum.value)) throw std::bad_alloc();
+    if (!bigint_add(&left.value, &right.value, &sum.value))
+        throw std::bad_alloc();
     return std::string(sum.value.digits);
 }
 
-std::string decimal_multiply(const std::string &a, const std::string &b) {
+std::string decimal_multiply(const std::string &a, const std::string &b)
+{
     OwnedInt left(a), right(b);
     OwnedResult product;
-    if (!bigint_multiply(&left.value, &right.value, &product.value)) throw std::bad_alloc();
+    if (!bigint_multiply(&left.value, &right.value, &product.value))
+        throw std::bad_alloc();
     return std::string(product.value.digits);
 }
 
-std::optional<Outcome> calculate(const std::string &amount, const std::string &key,
-                                 bool use_stock, std::optional<size_t> min,
-                                 std::optional<size_t> max, const Blocks &denoms, const Blocks &stocks) {
-    if (!numeric(amount) || !valid(key, denoms, stocks)) return std::nullopt;
+std::optional<Outcome> calculate(const std::string &amount, const std::string &key, bool use_stock,
+                                 std::optional<size_t> min, std::optional<size_t> max,
+                                 const Blocks &denoms, const Blocks &stocks)
+{
+    if (!numeric(amount) || !valid(key, denoms, stocks))
+        return std::nullopt;
     OwnedInt requested(amount);
     OwnedArray ds(denoms.at(key));
     std::unique_ptr<OwnedArray> st;
-    if (use_stock) st = std::make_unique<OwnedArray>(stocks.at(key));
+    if (use_stock)
+        st = std::make_unique<OwnedArray>(stocks.at(key));
     OwnedArray result;
     int found = 0;
-    if (use_stock) {
-        found = max ? calcular_cambio_optimo_stock_con_rango(&requested.value, &ds.value, &st->value,
-                    min.value_or(0), *max, &result.value)
-                    : calcular_cambio_optimo_stock(&requested.value, &ds.value, &st->value, &result.value);
-    } else {
+    if (use_stock)
+    {
+        found =
+            max ? calcular_cambio_optimo_stock_con_rango(&requested.value, &ds.value, &st->value,
+                                                         min.value_or(0), *max, &result.value)
+                : calcular_cambio_optimo_stock(&requested.value, &ds.value, &st->value,
+                                               &result.value);
+    }
+    else
+    {
         found = max ? calcular_cambio_optimo_con_rango(&requested.value, &ds.value, min.value_or(0),
-                    *max, &result.value)
+                                                       *max, &result.value)
                     : calcular_cambio_optimo(&requested.value, &ds.value, &result.value);
     }
-    if (!found) return std::nullopt;
+    if (!found)
+        return std::nullopt;
     Outcome output;
     output.total = "0";
-    for (size_t i = 0; i < result.value.len; ++i) {
+    for (size_t i = 0; i < result.value.len; ++i)
+    {
         std::string number(result.value.items[i].digits);
         output.pieces.push_back(number);
         output.total = decimal_add(output.total, number);
@@ -203,20 +266,26 @@ std::optional<Outcome> calculate(const std::string &amount, const std::string &k
 // Export destinations must never overwrite operational data, even through
 // relative paths, symlinks or hardlinks. Existing path identity is resolved
 // by the filesystem, while equal not-yet-existing paths use lexical form.
-bool safe_export_destination(const std::string &path) {
-    if (path.empty()) return false;
-    static constexpr const char *protected_files[] = {
-        "stock.txt", "monedas.txt", "historial.txt", "stock.txt.lock"
-    };
+bool safe_export_destination(const std::string &path)
+{
+    if (path.empty())
+        return false;
+    static constexpr const char *protected_files[] = {"stock.txt", "monedas.txt", "historial.txt",
+                                                      "stock.txt.lock"};
     std::error_code ec;
     auto absolute = fs::absolute(path, ec).lexically_normal();
-    if(ec) return false;
-    for (const char *file:protected_files) {
-        auto sensitive=fs::absolute(file, ec).lexically_normal();
-        if(ec) return false;
-        if(absolute==sensitive) return false;
+    if (ec)
+        return false;
+    for (const char *file : protected_files)
+    {
+        auto sensitive = fs::absolute(file, ec).lexically_normal();
+        if (ec)
+            return false;
+        if (absolute == sensitive)
+            return false;
         ec.clear();
-        if(fs::equivalent(path,file,ec)) return false;
+        if (fs::equivalent(path, file, ec))
+            return false;
     }
     return true;
 }
@@ -226,7 +295,7 @@ bool safe_export_destination(const std::string &path) {
 // cannot accidentally be an existing symlink, even with an untrusted parent.
 // rename() replaces the destination directory entry rather than following a
 // symlink/hardlink to operational stock data. No partial final files on errors.
-template<class Writer>
+template <class Writer>
 void publish_export_atomically(const std::string &destination, Writer writer)
 {
     if (!safe_export_destination(destination))
@@ -235,49 +304,57 @@ void publish_export_atomically(const std::string &destination, Writer writer)
     const fs::path parent = target.parent_path();
     fs::path privateDir;
     bool created = false;
-    for (int attempt=0;attempt<32;++attempt) {
-        const auto nonce = std::chrono::steady_clock::now()
-            .time_since_epoch().count();
-        privateDir = parent / (".progvoraz-export-" +
-                     std::to_string(nonce) + "-" + std::to_string(attempt));
+    for (int attempt = 0; attempt < 32; ++attempt)
+    {
+        const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+        privateDir =
+            parent / (".progvoraz-export-" + std::to_string(nonce) + "-" + std::to_string(attempt));
         std::error_code ec;
-        if (fs::create_directory(privateDir, ec)) {created=true;break;}
+        if (fs::create_directory(privateDir, ec))
+        {
+            created = true;
+            break;
+        }
         if (ec && ec != std::errc::file_exists)
-            throw fs::filesystem_error("No se pudo crear temporal de exportacion",
-                                       privateDir, ec);
+            throw fs::filesystem_error("No se pudo crear temporal de exportacion", privateDir, ec);
     }
     if (!created)
         throw std::runtime_error("No se pudo crear un temporal unico de exportacion");
     const fs::path staged = privateDir / "content";
-    try {
+    try
+    {
         writer(staged);
         if (!safe_export_destination(destination))
             throw std::invalid_argument("El destino cambió a una ruta reservada");
 #ifdef _WIN32
         if (!MoveFileExW(staged.c_str(), target.c_str(),
                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            throw std::system_error(static_cast<int>(GetLastError()),
-                                    std::system_category(),
+            throw std::system_error(static_cast<int>(GetLastError()), std::system_category(),
                                     "No se pudo publicar la exportacion");
 #else
-        fs::rename(staged,target);
+        fs::rename(staged, target);
 #endif
-    } catch (...) {
+    }
+    catch (...)
+    {
         std::error_code ignored;
         fs::remove_all(privateDir, ignored);
         throw;
     }
     std::error_code ignored;
-    fs::remove_all(privateDir,ignored);
+    fs::remove_all(privateDir, ignored);
 }
 
-
-void export_report(std::ostream &out, const Blocks &denoms, const Blocks &stocks) {
+void export_report(std::ostream &out, const Blocks &denoms, const Blocks &stocks)
+{
     out << "REPORTE GLOBAL DE INVENTARIO\n";
-    for (const auto &[name, d] : denoms) {
-        if (!valid(name, denoms, stocks)) continue;
+    for (const auto &[name, d] : denoms)
+    {
+        if (!valid(name, denoms, stocks))
+            continue;
         std::string sum = "0", total_value = "0";
-        for (size_t i = 0; i < d.size(); ++i) {
+        for (size_t i = 0; i < d.size(); ++i)
+        {
             sum = decimal_add(sum, stocks.at(name)[i]);
             total_value = decimal_add(total_value, decimal_multiply(d[i], stocks.at(name)[i]));
         }
@@ -286,28 +363,30 @@ void export_report(std::ostream &out, const Blocks &denoms, const Blocks &stocks
     }
 }
 
-
-std::optional<std::string> flag_value(const std::vector<std::string> &args, const std::string &flag) {
+std::optional<std::string> flag_value(const std::vector<std::string> &args, const std::string &flag)
+{
     auto it = std::find(args.begin(), args.end(), flag);
-    if (it == args.end() || ++it == args.end()) return std::nullopt;
+    if (it == args.end() || ++it == args.end())
+        return std::nullopt;
     return *it;
 }
 
-bool has(const std::vector<std::string> &args, const std::string &flag) {
+bool has(const std::vector<std::string> &args, const std::string &flag)
+{
     return std::find(args.begin(), args.end(), flag) != args.end();
 }
 
-
-
 } // namespace
 
-
-int run_portable_cli(int argc, char **argv) {
+int run_portable_cli(int argc, char **argv)
+{
     if (argc > 1 && std::string(argv[1]) == "--preview-change")
         return run_change_preview(argc, argv);
-    if (argc <= 1) return -1; // interfaz de consola existente
+    if (argc <= 1)
+        return -1; // interfaz de consola existente
     std::vector<std::string> args(argv + 1, argv + argc);
-    if (std::find(args.begin(), args.end(), "--json") != args.end()) {
+    if (std::find(args.begin(), args.end(), "--json") != args.end())
+    {
 #ifdef _WIN32
         if (_putenv_s("PROGVORAZ_JSON", "1") != 0)
             throw std::runtime_error("No se pudo activar el renderer JSON");
@@ -315,32 +394,41 @@ int run_portable_cli(int argc, char **argv) {
         if (setenv("PROGVORAZ_JSON", "1", 1) != 0)
             throw std::runtime_error("No se pudo activar el renderer JSON");
 #endif
-        if (args.size() == 1) return -1; // continuar con el menu interactivo
+        if (args.size() == 1)
+            return -1; // continuar con el menu interactivo
     }
 
-    if (has(args, "--help") || has(args, "-h")) {
-        std::cout << "ProgVoraz C++ --input CSV [--output CSV] [--log LOG] | --stream | --docker\n"
-                  << "--lang es|en --json (menu) --export-stock-json FILE --export-report FILE\n"
-                  << "--snapshot-stock FILE --restore-stock FILE --convert FROM TO CENTS [--convert-stock]\n"
-                  << "--preview-change CURRENCY AMOUNT limited|unlimited MIN MAX|unbounded\n"
-                  << "--specific CURRENCY RECEIVED_CSV RETURNED_CSV [--specific-stock]\n"
-                  << "--history [--tail N] --summary CURRENCY\n"
-                  << "--gui (lanzamiento nativo, sin shell) --server [--port N] --help --version\n";
+    if (has(args, "--help") || has(args, "-h"))
+    {
+        std::cout
+            << "ProgVoraz C++ --input CSV [--output CSV] [--log LOG] | --stream | --docker\n"
+            << "--lang es|en --json (menu) --export-stock-json FILE --export-report FILE\n"
+            << "--snapshot-stock FILE --restore-stock FILE --convert FROM TO CENTS [--convert-stock]\n"
+            << "--preview-change CURRENCY AMOUNT limited|unlimited MIN MAX|unbounded\n"
+            << "--specific CURRENCY RECEIVED_CSV RETURNED_CSV [--specific-stock]\n"
+            << "--history [--tail N] --summary CURRENCY\n"
+            << "--gui (lanzamiento nativo, sin shell) --server [--port N] --help --version\n";
         return 0;
     }
-    if (has(args, "--version") || has(args, "-v")) {
+    if (has(args, "--version") || has(args, "-v"))
+    {
         std::cout << "ProgVoraz C++20 (migration)\n";
         return 0;
     }
-    try {
-        if (has(args, "--gui") || has(args, "gui")) return launch_native_gui(argv[0]);
-        if (has(args, "--server")) {
+    try
+    {
+        if (has(args, "--gui") || has(args, "gui"))
+            return launch_native_gui(argv[0]);
+        if (has(args, "--server"))
+        {
             std::string portText = flag_value(args, "--port").value_or("8080");
             std::size_t port = 0;
             if (!nonnegative_size(portText, port) || port == 0 || port > 65535)
                 throw std::runtime_error("Puerto HTTP invalido");
-            return serve_local_http(static_cast<int>(port),
-                [](const std::string &body) {
+            return serve_local_http(
+                static_cast<int>(port),
+                [](const std::string &body)
+                {
                     std::istringstream csv(body);
                     std::ostringstream out;
                     Blocks denominations = read_blocks("monedas.txt");
@@ -349,134 +437,157 @@ int run_portable_cli(int argc, char **argv) {
                                   {currency, valid, calculate});
                     return out.str();
                 },
-                [] {
+                []
+                {
                     Blocks denominations = read_blocks("monedas.txt");
                     Blocks stocks = read_blocks("stock.txt", true);
                     std::ostringstream out;
-                    export_stock_json_cpp(out, denominations, stocks,
-                        [&](const std::string &key) { return valid(key, denominations, stocks); });
+                    export_stock_json_cpp(out, denominations, stocks, [&](const std::string &key)
+                                          { return valid(key, denominations, stocks); });
                     return out.str();
                 });
         }
-        if (has(args, "--restore-stock")) {
-            auto path=flag_value(args,"--restore-stock");
-            if (!path || path->empty()) throw std::invalid_argument("Falta ruta de snapshot");
+        if (has(args, "--restore-stock"))
+        {
+            auto path = flag_value(args, "--restore-stock");
+            if (!path || path->empty())
+                throw std::invalid_argument("Falta ruta de snapshot");
             if (!restaurar_snapshot_stock_transaccional(path->c_str()))
                 throw std::runtime_error("Snapshot no válido o error al restaurar inventario");
             return 0;
         }
-        if (has(args, "--snapshot-stock")) {
+        if (has(args, "--snapshot-stock"))
+        {
             auto path = flag_value(args, "--snapshot-stock");
             if (!path || !safe_export_destination(*path))
                 throw std::invalid_argument("Destino del snapshot reservado para datos operativos");
-            publish_export_atomically(*path, [&](const fs::path &stage) {
-                fs::copy_file("stock.txt",stage);
-            });
+            publish_export_atomically(*path, [&](const fs::path &stage)
+                                      { fs::copy_file("stock.txt", stage); });
             return 0;
         }
 
         Blocks denoms = read_blocks("monedas.txt");
         Blocks stocks = read_blocks("stock.txt", true);
-        if (has(args,"--history")) {
-            std::size_t limit=100;
-            if (auto value=flag_value(args,"--tail")) {
-                if (!nonnegative_size(*value,limit) || limit<1 || limit>1000)
+        if (has(args, "--history"))
+        {
+            std::size_t limit = 100;
+            if (auto value = flag_value(args, "--tail"))
+            {
+                if (!nonnegative_size(*value, limit) || limit < 1 || limit > 1000)
                     throw std::invalid_argument("Limite de historial permitido: 1-1000");
             }
             std::ifstream history("historial.txt");
             std::deque<std::string> recent;
             std::string line;
-            while (std::getline(history,line)) {
+            while (std::getline(history, line))
+            {
                 recent.push_back(line);
-                if (recent.size()>limit) recent.pop_front();
+                if (recent.size() > limit)
+                    recent.pop_front();
             }
-            for(const auto &entry:recent) std::cout<<entry<<'\n';
+            for (const auto &entry : recent)
+                std::cout << entry << '\n';
             return 0;
         }
-        if (has(args,"--summary")) {
-            auto value=flag_value(args,"--summary");
-            if (!value) throw std::invalid_argument("Indique divisa para --summary");
-            std::string key=currency(*value);
-            if (!valid(key,denoms,stocks))
+        if (has(args, "--summary"))
+        {
+            auto value = flag_value(args, "--summary");
+            if (!value)
+                throw std::invalid_argument("Indique divisa para --summary");
+            std::string key = currency(*value);
+            if (!valid(key, denoms, stocks))
                 throw std::invalid_argument("Moneda inexistente o inventario inconsistente");
-            const auto &d=denoms.at(key),&s=stocks.at(key);
-            std::string pieces="0",total="0";
-            for(size_t i=0;i<d.size();++i) {
-                pieces=decimal_add(pieces,s[i]);
-                total=decimal_add(total,decimal_multiply(d[i],s[i]));
+            const auto &d = denoms.at(key), &s = stocks.at(key);
+            std::string pieces = "0", total = "0";
+            for (size_t i = 0; i < d.size(); ++i)
+            {
+                pieces = decimal_add(pieces, s[i]);
+                total = decimal_add(total, decimal_multiply(d[i], s[i]));
             }
-            std::cout<<"Moneda="<<key<<" Denominaciones="<<d.size()
-                     <<" Min="<<d.back()<<" Max="<<d.front()
-                     <<" Piezas="<<pieces<<" ValorCentimos="<<total<<'\n';
+            std::cout << "Moneda=" << key << " Denominaciones=" << d.size() << " Min=" << d.back()
+                      << " Max=" << d.front() << " Piezas=" << pieces << " ValorCentimos=" << total
+                      << '\n';
             return 0;
         }
 
-        if (has(args, "--export-stock-json") || has(args, "--export-report")) {
+        if (has(args, "--export-stock-json") || has(args, "--export-report"))
+        {
             auto json = flag_value(args, "--export-stock-json");
             auto report = flag_value(args, "--export-report");
             std::string path = json.value_or(report.value_or(""));
             if (!safe_export_destination(path))
-                throw std::invalid_argument("Destino de exportacion reservado para datos operativos");
-            publish_export_atomically(path, [&](const fs::path &stage) {
-                std::ofstream out(stage, std::ios::binary | std::ios::trunc);
-                if (!out) throw std::runtime_error("No se pudo abrir temporal para " + path);
-                if (json)
-                    export_stock_json_cpp(out, denoms, stocks,
-                        [&](const std::string &key) { return valid(key, denoms, stocks); });
-                else
-                    export_report(out, denoms, stocks);
-                out.flush();
-                if (!out) throw std::runtime_error("Error escribiendo " + path);
-                out.close();
-                if (!out) throw std::runtime_error("Error cerrando " + path);
-            });
+                throw std::invalid_argument(
+                    "Destino de exportacion reservado para datos operativos");
+            publish_export_atomically(
+                path,
+                [&](const fs::path &stage)
+                {
+                    std::ofstream out(stage, std::ios::binary | std::ios::trunc);
+                    if (!out)
+                        throw std::runtime_error("No se pudo abrir temporal para " + path);
+                    if (json)
+                        export_stock_json_cpp(out, denoms, stocks, [&](const std::string &key)
+                                              { return valid(key, denoms, stocks); });
+                    else
+                        export_report(out, denoms, stocks);
+                    out.flush();
+                    if (!out)
+                        throw std::runtime_error("Error escribiendo " + path);
+                    out.close();
+                    if (!out)
+                        throw std::runtime_error("Error cerrando " + path);
+                });
             return 0;
         }
 
-        auto specific=std::find(args.begin(),args.end(),"--specific");
-        if (specific!=args.end()) {
-            size_t pos=static_cast<size_t>(specific-args.begin());
-            if (pos+3>=args.size())
+        auto specific = std::find(args.begin(), args.end(), "--specific");
+        if (specific != args.end())
+        {
+            size_t pos = static_cast<size_t>(specific - args.begin());
+            if (pos + 3 >= args.size())
                 throw std::invalid_argument("Se requiere divisa y dos listas de cantidades");
-            std::string key=currency(args[pos+1]);
-            if (!valid(key,denoms,stocks))
+            std::string key = currency(args[pos + 1]);
+            if (!valid(key, denoms, stocks))
                 throw std::invalid_argument("Moneda desconocida o inconsistente");
-            auto incoming=split(args[pos+2],',');
-            auto outgoing=split(args[pos+3],',');
-            const auto &values=denoms.at(key);
-            if (incoming.size()!=values.size() || outgoing.size()!=values.size())
+            auto incoming = split(args[pos + 2], ',');
+            auto outgoing = split(args[pos + 3], ',');
+            const auto &values = denoms.at(key);
+            if (incoming.size() != values.size() || outgoing.size() != values.size())
                 throw std::invalid_argument("Numero incorrecto de denominaciones");
-            if (!std::all_of(incoming.begin(),incoming.end(),numeric) ||
-                !std::all_of(outgoing.begin(),outgoing.end(),numeric))
+            if (!std::all_of(incoming.begin(), incoming.end(), numeric) ||
+                !std::all_of(outgoing.begin(), outgoing.end(), numeric))
                 throw std::invalid_argument("Cantidades de monedas invalidas");
-            std::string in_value="0",out_value="0";
-            for (size_t i=0;i<values.size();++i) {
-                in_value=decimal_add(in_value,decimal_multiply(values[i],incoming[i]));
-                out_value=decimal_add(out_value,decimal_multiply(values[i],outgoing[i]));
+            std::string in_value = "0", out_value = "0";
+            for (size_t i = 0; i < values.size(); ++i)
+            {
+                in_value = decimal_add(in_value, decimal_multiply(values[i], incoming[i]));
+                out_value = decimal_add(out_value, decimal_multiply(values[i], outgoing[i]));
             }
-            if (in_value!=out_value)
+            if (in_value != out_value)
                 throw std::runtime_error("Importes entregados y devueltos distintos");
-            std::vector<std::string> balance=stocks.at(key);
-            if (has(args,"--specific-stock")) {
-                OwnedArray incoming_bi(incoming),outgoing_bi(outgoing);
+            std::vector<std::string> balance = stocks.at(key);
+            if (has(args, "--specific-stock"))
+            {
+                OwnedArray incoming_bi(incoming), outgoing_bi(outgoing);
                 BigIntArray updated{};
-                if (!intercambiar_stock_moneda_transaccional(
-                    key.c_str(),&incoming_bi.value,&outgoing_bi.value,&updated))
+                if (!intercambiar_stock_moneda_transaccional(key.c_str(), &incoming_bi.value,
+                                                             &outgoing_bi.value, &updated))
                     throw std::runtime_error("Inventario insuficiente o error de persistencia");
                 balance.clear();
-                for (size_t i=0;i<updated.len;++i)
+                for (size_t i = 0; i < updated.len; ++i)
                     balance.emplace_back(updated.items[i].digits);
                 bigint_array_free(&updated);
             }
-            std::cout<<"OK moneda="<<key<<" total_centimos="<<in_value<<'\n';
-            for(size_t i=0;i<values.size();++i)
-                std::cout<<values[i]<<" recibido="<<incoming[i]
-                         <<" entregado="<<outgoing[i]<<" stock="<<balance[i]<<'\n';
+            std::cout << "OK moneda=" << key << " total_centimos=" << in_value << '\n';
+            for (size_t i = 0; i < values.size(); ++i)
+                std::cout << values[i] << " recibido=" << incoming[i]
+                          << " entregado=" << outgoing[i] << " stock=" << balance[i] << '\n';
             return 0;
         }
 
         auto input = flag_value(args, "--input");
-        if (input || has(args, "--stream") || has(args, "--docker")) {
+        if (input || has(args, "--stream") || has(args, "--docker"))
+        {
             const auto outputPath = flag_value(args, "--output");
             const auto logPath = flag_value(args, "--log");
             const bool english = flag_value(args, "--lang").value_or("") == "en";
@@ -485,28 +596,34 @@ int run_portable_cli(int argc, char **argv) {
             return 0;
         }
         auto it = std::find(args.begin(), args.end(), "--convert");
-        if (it != args.end()) {
+        if (it != args.end())
+        {
             size_t index = static_cast<size_t>(it - args.begin());
-            if (index + 3 >= args.size()) throw std::runtime_error("Faltan argumentos --convert");
+            if (index + 3 >= args.size())
+                throw std::runtime_error("Faltan argumentos --convert");
             std::string from = currency(args[index + 1]), to = currency(args[index + 2]);
-            const std::string from_iso=iso_code(from), to_iso=iso_code(to);
-            const char *configured=std::getenv("PROGVORAZ_EXCHANGE_SOURCE");
-            const bool force_stub=configured && std::string(configured)=="stub";
-            auto remote=force_stub ? std::optional<std::string>() :
-                                  fetch_reference_rate(from_iso, to_iso);
-            DecimalRate rate=remote ? parse_decimal_rate(*remote, true) :
-                                     read_stub_rate(from_iso,to_iso);
-            std::string destination=convert_cents(args[index + 3],rate);
-            auto outcome = calculate(destination, to, has(args, "--convert-stock"),
-                                     {}, {}, denoms, stocks);
-            if (!outcome) throw std::runtime_error("Cambio exacto no disponible");
-            std::cout << "Origen=" << args[index + 3] << " Destino=" << destination << " Tasa=" << rate.printable << "\n";
+            const std::string from_iso = iso_code(from), to_iso = iso_code(to);
+            const char *configured = std::getenv("PROGVORAZ_EXCHANGE_SOURCE");
+            const bool force_stub = configured && std::string(configured) == "stub";
+            auto remote =
+                force_stub ? std::optional<std::string>() : fetch_reference_rate(from_iso, to_iso);
+            DecimalRate rate =
+                remote ? parse_decimal_rate(*remote, true) : read_stub_rate(from_iso, to_iso);
+            std::string destination = convert_cents(args[index + 3], rate);
+            auto outcome =
+                calculate(destination, to, has(args, "--convert-stock"), {}, {}, denoms, stocks);
+            if (!outcome)
+                throw std::runtime_error("Cambio exacto no disponible");
+            std::cout << "Origen=" << args[index + 3] << " Destino=" << destination
+                      << " Tasa=" << rate.printable << "\n";
             for (size_t i = 0; i < outcome->pieces.size(); ++i)
                 std::cout << denoms.at(to)[i] << ":" << outcome->pieces[i] << '\n';
             return 0;
         }
         throw std::runtime_error("Opcion no implementada. Consulte --help.");
-    } catch (const std::exception &e) {
+    }
+    catch (const std::exception &e)
+    {
         std::cerr << "Error: " << e.what() << '\n';
         return 2;
     }

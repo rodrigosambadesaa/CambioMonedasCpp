@@ -26,53 +26,84 @@
 #include <sys/select.h>
 #endif
 
-namespace {
+namespace
+{
 
-bool numeric(const std::string &s) {
-    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c){return std::isdigit(c) != 0;});
+bool numeric(const std::string &s)
+{
+    return !s.empty() &&
+           std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
 }
 
-bool nonnegative_size(const std::string &s, size_t &value) {
-    if (!numeric(s)) return false;
-    try {
+bool nonnegative_size(const std::string &s, size_t &value)
+{
+    if (!numeric(s))
+        return false;
+    try
+    {
         size_t used = 0;
         unsigned long long n = std::stoull(s, &used);
-        if (used != s.size() || n > std::numeric_limits<size_t>::max()) return false;
+        if (used != s.size() || n > std::numeric_limits<size_t>::max())
+            return false;
         value = static_cast<size_t>(n);
         return true;
-    } catch (...) { return false; }
+    }
+    catch (...)
+    {
+        return false;
+    }
 }
 
 #ifdef _WIN32
 using HttpSocket = SOCKET;
 const HttpSocket InvalidHttpSocket = INVALID_SOCKET;
-void close_http(HttpSocket s) { closesocket(s); }
+void close_http(HttpSocket s)
+{
+    closesocket(s);
+}
 #else
 using HttpSocket = int;
 const HttpSocket InvalidHttpSocket = -1;
-void close_http(HttpSocket s) { close(s); }
+void close_http(HttpSocket s)
+{
+    close(s);
+}
 #endif
 
 /* Resource ownership stays correct if an error response throws. */
-struct HttpSocketGuard {
+struct HttpSocketGuard
+{
     HttpSocket handle;
-    explicit HttpSocketGuard(HttpSocket h) : handle(h) {}
-    ~HttpSocketGuard() { if (handle != InvalidHttpSocket) close_http(handle); }
+    explicit HttpSocketGuard(HttpSocket h) : handle(h)
+    {
+    }
+    ~HttpSocketGuard()
+    {
+        if (handle != InvalidHttpSocket)
+            close_http(handle);
+    }
     HttpSocketGuard(const HttpSocketGuard &) = delete;
     HttpSocketGuard &operator=(const HttpSocketGuard &) = delete;
 };
 
-void send_http(HttpSocket client, int code, const std::string &reason,
-               const std::string &mime, const std::string &content) {
-    std::string header = "HTTP/1.1 " + std::to_string(code) + " " + reason + "\r\n"
-        "Content-Type: " + mime + "\r\n"
-        "Content-Length: " + std::to_string(content.size()) + "\r\n"
-        "X-Content-Type-Options: nosniff\r\n"
-        "Cache-Control: no-store\r\n"
-        "Connection: close\r\n\r\n";
+void send_http(HttpSocket client, int code, const std::string &reason, const std::string &mime,
+               const std::string &content)
+{
+    std::string header = "HTTP/1.1 " + std::to_string(code) + " " + reason +
+                         "\r\n"
+                         "Content-Type: " +
+                         mime +
+                         "\r\n"
+                         "Content-Length: " +
+                         std::to_string(content.size()) +
+                         "\r\n"
+                         "X-Content-Type-Options: nosniff\r\n"
+                         "Cache-Control: no-store\r\n"
+                         "Connection: close\r\n\r\n";
     std::string response = header + content;
     std::size_t sent = 0;
-    while (sent < response.size()) {
+    while (sent < response.size())
+    {
         auto size = static_cast<int>(std::min<std::size_t>(response.size() - sent, 8192));
         /* A peer can abort between recv and send. MSG_NOSIGNAL prevents
            a SIGPIPE from terminating the entire Unix server. */
@@ -81,7 +112,8 @@ void send_http(HttpSocket client, int code, const std::string &reason,
 #else
         int n = send(client, response.data() + sent, size, 0);
 #endif
-        if (n <= 0) break;
+        if (n <= 0)
+            break;
         sent += static_cast<std::size_t>(n);
     }
 }
@@ -89,22 +121,25 @@ void send_http(HttpSocket client, int code, const std::string &reason,
 // A total, monotonic request deadline prevents a client sending one byte
 // periodically from keeping this single-thread HTTP server busy forever.
 int recv_http_deadline(HttpSocket client, char *buffer, int capacity,
-                       std::chrono::steady_clock::time_point deadline,
-                       std::size_t idle_timeout_ms) {
-    for (;;) {
+                       std::chrono::steady_clock::time_point deadline, std::size_t idle_timeout_ms)
+{
+    for (;;)
+    {
         auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-            deadline - std::chrono::steady_clock::now()).count();
-        if (remaining <= 0) return -1;
+                             deadline - std::chrono::steady_clock::now())
+                             .count();
+        if (remaining <= 0)
+            return -1;
         // SO_RCVTIMEO alone does not bound the preceding select() call.
         // Reset this per-read idle interval after each successful chunk,
         // while preserving the independent 8-second total request deadline.
-        auto wait_ms = std::min(remaining,
-            static_cast<decltype(remaining)>(idle_timeout_ms));
+        auto wait_ms = std::min(remaining, static_cast<decltype(remaining)>(idle_timeout_ms));
         timeval timeout{};
         timeout.tv_sec = static_cast<long>(wait_ms / 1000);
         timeout.tv_usec = static_cast<long>((wait_ms % 1000) * 1000);
 #ifndef _WIN32
-        if (client >= FD_SETSIZE) return -1;
+        if (client >= FD_SETSIZE)
+            return -1;
 #endif
         fd_set readable;
         FD_ZERO(&readable);
@@ -113,64 +148,80 @@ int recv_http_deadline(HttpSocket client, char *buffer, int capacity,
         int ready = select(0, &readable, nullptr, nullptr, &timeout);
 #else
         int ready = select(client + 1, &readable, nullptr, nullptr, &timeout);
-        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0 && errno == EINTR)
+            continue;
 #endif
-        if (ready <= 0) return -1;
+        if (ready <= 0)
+            return -1;
         return recv(client, buffer, capacity, 0);
     }
 }
 
-void handle_http(HttpSocket client, std::size_t io_timeout_ms,
-                 const HttpBatchHandler &batch, const HttpStockHandler &stock) {
+void handle_http(HttpSocket client, std::size_t io_timeout_ms, const HttpBatchHandler &batch,
+                 const HttpStockHandler &stock)
+{
     // Total request deadline = 8 seconds; each individual recv has its own
     // configurable idle deadline (e.g. 750 ms in integration tests).
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::seconds(8);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
     constexpr std::size_t kMaxBody = 1024 * 1024;
     constexpr std::size_t kMaxHeaders = 32768;
     std::string request;
     char buffer[4096];
     std::size_t header_end = std::string::npos;
-    while ((header_end = request.find("\r\n\r\n")) == std::string::npos) {
-        if (request.size() > kMaxHeaders) {
-            send_http(client, 431, "Request Header Fields Too Large", "text/plain", "Headers Too Large");
+    while ((header_end = request.find("\r\n\r\n")) == std::string::npos)
+    {
+        if (request.size() > kMaxHeaders)
+        {
+            send_http(client, 431, "Request Header Fields Too Large", "text/plain",
+                      "Headers Too Large");
             return;
         }
-        int n = recv_http_deadline(client, buffer,
-                                   static_cast<int>(sizeof(buffer)), deadline, io_timeout_ms);
-        if (n <= 0) return;
+        int n = recv_http_deadline(client, buffer, static_cast<int>(sizeof(buffer)), deadline,
+                                   io_timeout_ms);
+        if (n <= 0)
+            return;
         request.append(buffer, static_cast<std::size_t>(n));
     }
-    if (header_end + 4 > kMaxHeaders) {
-        send_http(client, 431, "Request Header Fields Too Large", "text/plain", "Headers Too Large");
+    if (header_end + 4 > kMaxHeaders)
+    {
+        send_http(client, 431, "Request Header Fields Too Large", "text/plain",
+                  "Headers Too Large");
         return;
     }
     HttpRequestHeader parsed{};
     const int framing = http_parse_request(request.data(), header_end + 4, kMaxBody, &parsed);
-    if (framing) {
-        const char *reason = framing == 413 ? "Payload Too Large" :
-                             framing == 411 ? "Length Required" : "Bad Request";
+    if (framing)
+    {
+        const char *reason = framing == 413   ? "Payload Too Large"
+                             : framing == 411 ? "Length Required"
+                                              : "Bad Request";
         send_http(client, framing, reason, "text/plain", reason);
         return;
     }
     const std::string method(parsed.method), path(parsed.path);
     const std::size_t content_length = parsed.content_length;
-    if (method == "POST" && path == "/batch") {
+    if (method == "POST" && path == "/batch")
+    {
         std::size_t start = header_end + 4;
-        while (request.size() < start + content_length) {
-            int n = recv_http_deadline(client, buffer,
-                                   static_cast<int>(sizeof(buffer)), deadline, io_timeout_ms);
-            if (n <= 0) return;
+        while (request.size() < start + content_length)
+        {
+            int n = recv_http_deadline(client, buffer, static_cast<int>(sizeof(buffer)), deadline,
+                                       io_timeout_ms);
+            if (n <= 0)
+                return;
             request.append(buffer, static_cast<std::size_t>(n));
         }
         send_http(client, 200, "OK", "text/csv; charset=utf-8",
                   batch(request.substr(start, content_length)));
         return;
     }
-    if (method == "GET" && path == "/health") {
-        send_http(client, 200, "OK", "text/plain; charset=utf-8", "OK"); return;
+    if (method == "GET" && path == "/health")
+    {
+        send_http(client, 200, "OK", "text/plain; charset=utf-8", "OK");
+        return;
     }
-    if (method == "GET" && path == "/export_stock_json") {
+    if (method == "GET" && path == "/export_stock_json")
+    {
         send_http(client, 200, "OK", "application/json; charset=utf-8", stock());
         return;
     }
@@ -179,13 +230,15 @@ void handle_http(HttpSocket client, std::size_t io_timeout_ms,
 
 } // namespace
 
-int serve_local_http(int port, const HttpBatchHandler &batch,
-                     const HttpStockHandler &stock) {
-    if (port < 1 || port > 65535) throw std::invalid_argument("Puerto HTTP invalido");
+int serve_local_http(int port, const HttpBatchHandler &batch, const HttpStockHandler &stock)
+{
+    if (port < 1 || port > 65535)
+        throw std::invalid_argument("Puerto HTTP invalido");
     /* A finite lifetime enables accurate leak/FD checks under Valgrind.
        Production remains unlimited when the variable is not set. */
     std::size_t max_requests = 0;
-    if (const char *limit = std::getenv("PROGVORAZ_HTTP_MAX_REQUESTS")) {
+    if (const char *limit = std::getenv("PROGVORAZ_HTTP_MAX_REQUESTS"))
+    {
         if (!nonnegative_size(limit, max_requests) || max_requests == 0)
             throw std::invalid_argument("Limite HTTP de pruebas invalido");
     }
@@ -193,7 +246,13 @@ int serve_local_http(int port, const HttpBatchHandler &batch,
     WSADATA winsock{};
     if (WSAStartup(MAKEWORD(2, 2), &winsock) != 0)
         throw std::runtime_error("Winsock no disponible");
-    struct WinsockGuard { ~WinsockGuard() { WSACleanup(); } } winsock_guard;
+    struct WinsockGuard
+    {
+        ~WinsockGuard()
+        {
+            WSACleanup();
+        }
+    } winsock_guard;
 #endif
     HttpSocket listening = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listening == InvalidHttpSocket)
@@ -207,41 +266,49 @@ int serve_local_http(int port, const HttpBatchHandler &batch,
     bind_address.sin_family = AF_INET;
     bind_address.sin_port = htons(static_cast<unsigned short>(port));
     bind_address.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // 127.0.0.1 ONLY
-    if (bind(listening, reinterpret_cast<sockaddr*>(&bind_address), sizeof(bind_address)) != 0 ||
+    if (bind(listening, reinterpret_cast<sockaddr *>(&bind_address), sizeof(bind_address)) != 0 ||
         listen(listening, 16) != 0)
         throw std::runtime_error("No se pudo escuchar en 127.0.0.1");
     std::cout << "Servidor HTTP local 127.0.0.1:" << port << std::endl;
     std::size_t served = 0;
-    for (;;) {
-        if (max_requests && served >= max_requests) break;
+    for (;;)
+    {
+        if (max_requests && served >= max_requests)
+            break;
         HttpSocket client = accept(listening, nullptr, nullptr);
-        if (client == InvalidHttpSocket) continue;
+        if (client == InvalidHttpSocket)
+            continue;
         HttpSocketGuard client_guard(client);
         // A client sending one header byte or an incomplete POST must not
         // monopolize this sequential listener indefinitely. Time out both
         // reads and writes; dropped requests still release the RAII socket.
-        const std::size_t timeout_ms = [] {
+        const std::size_t timeout_ms = []
+        {
             const char *raw = std::getenv("PROGVORAZ_HTTP_IO_TIMEOUT_MS");
             std::size_t parsed = 0;
-            return raw && nonnegative_size(raw, parsed) && parsed >= 100 &&
-                   parsed <= 60000 ? parsed : static_cast<std::size_t>(15000);
+            return raw && nonnegative_size(raw, parsed) && parsed >= 100 && parsed <= 60000
+                       ? parsed
+                       : static_cast<std::size_t>(15000);
         }();
 #ifdef _WIN32
         DWORD io_timeout = static_cast<DWORD>(timeout_ms);
-        int recv_timeout = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO,
-            reinterpret_cast<const char *>(&io_timeout), sizeof(io_timeout));
-        int send_timeout = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO,
-            reinterpret_cast<const char *>(&io_timeout), sizeof(io_timeout));
+        int recv_timeout =
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&io_timeout),
+                       sizeof(io_timeout));
+        int send_timeout =
+            setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char *>(&io_timeout),
+                       sizeof(io_timeout));
 #else
         timeval io_timeout{};
         io_timeout.tv_sec = static_cast<decltype(io_timeout.tv_sec)>(timeout_ms / 1000);
         io_timeout.tv_usec = static_cast<decltype(io_timeout.tv_usec)>((timeout_ms % 1000) * 1000);
-        int recv_timeout = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO,
-            &io_timeout, sizeof(io_timeout));
-        int send_timeout = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO,
-            &io_timeout, sizeof(io_timeout));
+        int recv_timeout =
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &io_timeout, sizeof(io_timeout));
+        int send_timeout =
+            setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &io_timeout, sizeof(io_timeout));
 #endif
-        if (recv_timeout != 0 || send_timeout != 0) {
+        if (recv_timeout != 0 || send_timeout != 0)
+        {
             std::cerr << "HTTP: no se pudo establecer timeout de cliente\n";
             continue;
         }
@@ -249,14 +316,22 @@ int serve_local_http(int port, const HttpBatchHandler &batch,
         int no_sigpipe = 1;
         (void)setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &no_sigpipe, sizeof(no_sigpipe));
 #endif
-        try { handle_http(client, timeout_ms, batch, stock); }
-        catch (const std::exception &ex) {
+        try
+        {
+            handle_http(client, timeout_ms, batch, stock);
+        }
+        catch (const std::exception &ex)
+        {
             std::cerr << "HTTP: " << ex.what() << '\n';
-            try { send_http(client, 500, "Internal Server Error", "text/plain", "Internal Error"); }
-            catch (const std::exception &) { /* Client dropped while replying. */ }
+            try
+            {
+                send_http(client, 500, "Internal Server Error", "text/plain", "Internal Error");
+            }
+            catch (const std::exception &)
+            { /* Client dropped while replying. */
+            }
         }
         ++served;
     }
     return 0;
 }
-

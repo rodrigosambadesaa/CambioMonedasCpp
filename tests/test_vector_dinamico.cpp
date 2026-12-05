@@ -11,7 +11,11 @@ int main()
     vectorP v = nullptr;
     crear(&v, 0);
     assert(v != nullptr && tamano(&v) == 0);
-    { vectorP old = v; crear(&v, 4); assert(v == old && tamano(&v) == 0); }
+    {
+        vectorP old = v;
+        crear(&v, 4);
+        assert(v == old && tamano(&v) == 0);
+    }
     assert(redimensionar(v, 3));
     assert(recuperar(v, 2) == 0);
     asignar(v, 1, 55);
@@ -34,7 +38,10 @@ int main()
     liberar(&v);
     assert(v == nullptr);
     // Generic storage and self-aliasing append, including a reallocation.
-    struct Pair { unsigned long first, second; };
+    struct Pair
+    {
+        unsigned long first, second;
+    };
     crear_bytes(&v, 1, sizeof(Pair));
     assert(v != nullptr && tam_elemento_vector(v) == sizeof(Pair));
     auto *pairs = static_cast<Pair *>(datos(v));

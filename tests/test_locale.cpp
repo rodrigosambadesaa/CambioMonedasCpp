@@ -14,21 +14,26 @@ int main()
     assert(progvoraz_locale_set_from_code("espanol"));
     assert(std::strcmp(progvoraz_tr("hola", "hello"), "hola") == 0);
 
-    const char *aliases[][2] = {
-        {"EUR", "euro"}, {"euros", "euro"}, {"US dollar", "dolar"},
-        {"dolares", "dolar"}, {"Japanese yen", "yen"}, {"yenes", "yen"},
-        {"British pound", "libra"}, {"libras", "libra"},
-        {"Swiss franc", "franco_suizo"}, {"Canadian dollar", "dolar_canadiense"},
-        {"Australian dollar", "dolar_australiano"}, {"Chinese yuan", "yuan_chino"},
-        {"Mexican peso", "peso_mexicano"}
-    };
+    const char *aliases[][2] = {{"EUR", "euro"},
+                                {"euros", "euro"},
+                                {"US dollar", "dolar"},
+                                {"dolares", "dolar"},
+                                {"Japanese yen", "yen"},
+                                {"yenes", "yen"},
+                                {"British pound", "libra"},
+                                {"libras", "libra"},
+                                {"Swiss franc", "franco_suizo"},
+                                {"Canadian dollar", "dolar_canadiense"},
+                                {"Australian dollar", "dolar_australiano"},
+                                {"Chinese yuan", "yuan_chino"},
+                                {"Mexican peso", "peso_mexicano"}};
     for (const auto &alias : aliases)
     {
         const char *actual = progvoraz_map_currency_key(alias[0]);
         if (!actual || std::strcmp(actual, alias[1]) != 0)
         {
-            std::fprintf(stderr, "Alias %s: expected %s, received %s\n",
-                         alias[0], alias[1], actual ? actual : "(null)");
+            std::fprintf(stderr, "Alias %s: expected %s, received %s\n", alias[0], alias[1],
+                         actual ? actual : "(null)");
             return 1;
         }
     }

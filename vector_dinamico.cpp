@@ -128,42 +128,38 @@ int agregar_bytes(vectorP v1, const void *elemento)
         free(copia);
         return 0;
     }
-    memcpy(static_cast<unsigned char *>(v1->datos) + (size_t)anterior * v1->tam_elemento,
-           copia, v1->tam_elemento);
+    memcpy(static_cast<unsigned char *>(v1->datos) + (size_t)anterior * v1->tam_elemento, copia,
+           v1->tam_elemento);
     free(copia);
     return 1;
 }
 
 int reservar(vectorP v1, unsigned long capacidad)
 {
-    return v1 != NULL && v1->tam_elemento == sizeof(TELEMENTO)
-               ? reservar_bytes(v1, capacidad) : 0;
+    return v1 != NULL && v1->tam_elemento == sizeof(TELEMENTO) ? reservar_bytes(v1, capacidad) : 0;
 }
 
 int redimensionar(vectorP v1, unsigned long nuevo_tam)
 {
-    return v1 != NULL && v1->tam_elemento == sizeof(TELEMENTO)
-               ? redimensionar_bytes(v1, nuevo_tam) : 0;
+    return v1 != NULL && v1->tam_elemento == sizeof(TELEMENTO) ? redimensionar_bytes(v1, nuevo_tam)
+                                                               : 0;
 }
 
 int agregar(vectorP v1, TELEMENTO valor)
 {
-    return v1 != NULL && v1->tam_elemento == sizeof(TELEMENTO)
-               ? agregar_bytes(v1, &valor) : 0;
+    return v1 != NULL && v1->tam_elemento == sizeof(TELEMENTO) ? agregar_bytes(v1, &valor) : 0;
 }
 
 void asignar(vectorP v1, unsigned long posicion, TELEMENTO valor)
 {
-    if (v1 == NULL || posicion >= v1->tam ||
-        v1->tam_elemento != sizeof(TELEMENTO))
+    if (v1 == NULL || posicion >= v1->tam || v1->tam_elemento != sizeof(TELEMENTO))
         return;
     (static_cast<TELEMENTO *>(v1->datos))[posicion] = valor;
 }
 
 TELEMENTO recuperar(vectorP v1, unsigned long posicion)
 {
-    if (v1 == NULL || posicion >= v1->tam ||
-        v1->tam_elemento != sizeof(TELEMENTO))
+    if (v1 == NULL || posicion >= v1->tam || v1->tam_elemento != sizeof(TELEMENTO))
         return 0;
     return (static_cast<TELEMENTO *>(v1->datos))[posicion];
 }
