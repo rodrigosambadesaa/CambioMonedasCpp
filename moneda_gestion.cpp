@@ -167,6 +167,39 @@ int cargar_stock_moneda(const char *nombreMoneda, BigIntArray *resultado)
  * The loaded arrays must have matching lengths and strictly descending,
  * positive denominations; all stock values are normalized nonnegative BigInts.
  */
+/* Validate the caller's actual arrays without rereading the ledger.
+ * BigInt's public representation must be canonical, including stock zero.
+ */
+static int validar_bigint_canonico(const BigInt *valor)
+{
+    return valor && es_texto_bigint_valido(valor->digits) &&
+           (valor->digits[0] != '0' || valor->digits[1] == '\0');
+}
+
+static int validar_denominaciones(const BigIntArray *denom)
+{
+    if (!denom || !denom->items || denom->len == 0)
+        return 0;
+    for (size_t i = 0; i < denom->len; ++i)
+    {
+        if (!validar_bigint_canonico(&denom->items[i]) || bigint_is_zero(&denom->items[i]))
+            return 0;
+        if (i != 0 && bigint_compare(&denom->items[i - 1], &denom->items[i]) <= 0)
+            return 0;
+    }
+    return 1;
+}
+
+int validar_vectores_moneda(const BigIntArray *denom, const BigIntArray *stock)
+{
+    if (!validar_denominaciones(denom) || !stock || !stock->items || denom->len != stock->len)
+        return 0;
+    for (size_t i = 0; i < stock->len; ++i)
+        if (!validar_bigint_canonico(&stock->items[i]))
+            return 0;
+    return 1;
+}
+
 int validar_consistencia_moneda(const char *nombreMoneda)
 {
     BigIntArray denom = {0};
@@ -180,16 +213,7 @@ int validar_consistencia_moneda(const char *nombreMoneda)
         !cargar_stock_moneda(nombreMoneda, &stock))
         goto cleanup;
 
-    if (denom.len == 0 || denom.len != stock.len)
-        goto cleanup;
-
-    for (size_t i = 0; i < denom.len; ++i)
-    {
-        if (bigint_is_zero(&denom.items[i]) ||
-            (i != 0 && bigint_compare(&denom.items[i - 1], &denom.items[i]) <= 0))
-            goto cleanup;
-    }
-    ok = 1;
+    ok = validar_vectores_moneda(&denom, &stock);
 
 cleanup:
     bigint_array_free(&denom);
@@ -301,20 +325,31 @@ bool replace_atomic(const std::vector<std::string> &lines)
     }
 }
 
-using Update = std::function<bool(const std::vector<std::string> &, std::vector<std::string> *)>;
+// Keep the exact denomination snapshot alive throughout the transaction.
+struct ScopedDenominations
+{
+    BigIntArray value{};
+    ~ScopedDenominations()
+    {
+        bigint_array_free(&value);
+    }
+};
+
+using Update = std::function<bool(const BigIntArray &, const std::vector<std::string> &,
+                                  std::vector<std::string> *)>;
 
 int transaction(const char *name, const Update &transform, BigIntArray *result)
 {
     if (!name || !*name)
         return 0;
-    BigIntArray denominations{};
-    if (!cargar_denominaciones_moneda(name, &denominations))
-        return 0;
-    const size_t expected = denominations.len;
-    bigint_array_free(&denominations);
     try
     {
         StockFileLock lock;
+        ScopedDenominations denominations;
+        if (!cargar_denominaciones_moneda(name, &denominations.value) ||
+            !validar_denominaciones(&denominations.value))
+            return 0;
+        const size_t expected = denominations.value.len;
         std::ifstream file("stock.txt", std::ios::binary);
         if (!file)
             return 0;
@@ -349,7 +384,7 @@ int transaction(const char *name, const Update &transform, BigIntArray *result)
         if (before.size() != expected)
             return 0;
         std::vector<std::string> after;
-        if (!transform(before, &after) || after.size() != expected ||
+        if (!transform(denominations.value, before, &after) || after.size() != expected ||
             !std::all_of(after.begin(), after.end(), digits_only))
             return 0;
         BigIntArray staged{};
@@ -419,7 +454,7 @@ bool parse_values(const BigIntArray *items, std::vector<std::string> *out)
     for (size_t i = 0; i < items->len; ++i)
     {
         const char *s = items->items[i].digits;
-        if (!s || !digits_only(s))
+        if (!validar_bigint_canonico(&items->items[i]))
             return false;
         out->emplace_back(s);
     }
@@ -451,7 +486,8 @@ int actualizar_stock_moneda(const char *nombreMoneda, const BigIntArray *stock)
         return 0;
     return transaction(
         nombreMoneda,
-        [&](const std::vector<std::string> &before, std::vector<std::string> *after)
+        [&](const BigIntArray &, const std::vector<std::string> &before,
+            std::vector<std::string> *after)
         {
             if (target.size() != before.size())
                 return false;
@@ -469,7 +505,8 @@ int consumir_stock_moneda_transaccional(const char *nombreMoneda, const BigIntAr
         return 0;
     return transaction(
         nombreMoneda,
-        [&](const std::vector<std::string> &before, std::vector<std::string> *after)
+        [&](const BigIntArray &, const std::vector<std::string> &before,
+            std::vector<std::string> *after)
         {
             if (before.size() != used.size())
                 return false;
@@ -489,11 +526,12 @@ int consumir_stock_moneda_transaccional(const char *nombreMoneda, const BigIntAr
 int ajustar_stock_moneda_transaccional(const char *nombreMoneda, size_t indice, const BigInt *delta,
                                        int esSuma, BigIntArray *stock_actualizado)
 {
-    if (!delta || !delta->digits || !digits_only(delta->digits) || !stock_actualizado)
+    if (!validar_bigint_canonico(delta) || !stock_actualizado)
         return 0;
     return transaction(
         nombreMoneda,
-        [&](const std::vector<std::string> &before, std::vector<std::string> *after)
+        [&](const BigIntArray &, const std::vector<std::string> &before,
+            std::vector<std::string> *after)
         {
             if (indice >= before.size())
                 return false;
@@ -517,7 +555,8 @@ int ajustar_stock_lote_transaccional(const char *nombreMoneda, const BigIntArray
 
     return transaction(
         nombreMoneda,
-        [&](const std::vector<std::string> &before, std::vector<std::string> *after)
+        [&](const BigIntArray &, const std::vector<std::string> &before,
+            std::vector<std::string> *after)
         {
             if (before.size() != requested.size())
                 return false;
@@ -581,22 +620,21 @@ int intercambiar_stock_moneda_transaccional(const char *moneda, const BigIntArra
     if (!parse_values(recibidas, &input) || !parse_values(entregadas, &output) ||
         input.size() != output.size())
         return 0;
-    BigIntArray denominations{};
-    if (!cargar_denominaciones_moneda(moneda, &denominations))
-        return 0;
-    BigInt incoming{nullptr}, outgoing{nullptr};
-    bool equal = sum_specific_value(&denominations, recibidas, &incoming) &&
-                 sum_specific_value(&denominations, entregadas, &outgoing) &&
-                 bigint_compare(&incoming, &outgoing) == 0;
-    bigint_array_free(&denominations);
-    bigint_free(&incoming);
-    bigint_free(&outgoing);
-    if (!equal)
-        return 0;
     return transaction(
         moneda,
-        [&](const std::vector<std::string> &before, std::vector<std::string> *after)
+        [&](const BigIntArray &denominations, const std::vector<std::string> &before,
+            std::vector<std::string> *after)
         {
+            // Compare exact monetary values against the same denomination
+            // snapshot loaded under the inventory lock.
+            BigInt incoming{nullptr}, outgoing{nullptr};
+            bool equal = sum_specific_value(&denominations, recibidas, &incoming) &&
+                         sum_specific_value(&denominations, entregadas, &outgoing) &&
+                         bigint_compare(&incoming, &outgoing) == 0;
+            bigint_free(&incoming);
+            bigint_free(&outgoing);
+            if (!equal)
+                return false;
             if (before.size() != input.size())
                 return false;
             after->clear();

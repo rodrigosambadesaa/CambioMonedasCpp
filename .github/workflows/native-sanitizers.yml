@@ -89,3 +89,13 @@ jobs:
 
       - name: Reject ambiguous and oversized conversion-rate stubs
         run: python3 tests/test_rate_stub_validation.py ./progvoraz_sanitized
+      - name: Check loaded vector and invalid-inventory transaction contract
+        run: |
+          g++ -std=c++20 -g -O1 -Wall -Wextra -Wpedantic -I. \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -fno-omit-frame-pointer \
+            tests/test_currency_vectors.cpp moneda_gestion.cpp bigint.cpp -o currency_vectors
+          binary="$PWD/currency_vectors"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          (cd "$work" && "$binary")
