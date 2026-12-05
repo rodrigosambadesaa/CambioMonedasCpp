@@ -95,6 +95,31 @@ for a_text, b_text in division_pairs:
             f"exit={completed.returncode}; stderr={completed.stderr[-2000:]}")
     tested += 1
 
+# Verify direct ownership transfer with output aliasing either input.
+# The cancellation cases force canonical zero and much smaller results.
+alias_pairs = [("0", "0"), ("0", "123"), ("123", "0"), ("99", "1"),
+               ("100", "99"), ("999", "999")]
+if not args.valgrind:
+    for digits in ([20, 128] if args.quick else [20, 128, 512, 2048, 10000]):
+        alias_pairs += [("9" * digits, "1"), ("1" + "0" * digits, "9" * digits),
+                        ("9" * digits, "9")]
+        if digits <= 2048:
+            alias_pairs.append(("9" * digits, "9" * digits))
+for a_text, b_text in alias_pairs:
+    a, b = int(a_text), int(b_text)
+    operations = [("add", a + b), ("mul", a * b)]
+    if a >= b:
+        operations.append(("sub", a - b))
+    for operation, expected in operations:
+        for alias in ("a", "b"):
+            completed = subprocess.run([*base, f"{operation}-{alias}", a_text, b_text],
+                                       text=True, capture_output=True, timeout=90)
+            if completed.returncode != 0 or completed.stdout.strip() != str(expected):
+                raise AssertionError(
+                    f"alias {operation}-{alias} with {len(a_text)}/{len(b_text)} digits: "
+                    f"exit={completed.returncode}; stderr={completed.stderr[-2000:]}")
+            tested += 1
+
 # Division by zero, unsupported negative BigInt, malformed string, and
 # subtraction below zero must fail safely (not crash or print a result).
 for operation, a, b in (("div", "123", "0"), ("add", "-1", "2"),

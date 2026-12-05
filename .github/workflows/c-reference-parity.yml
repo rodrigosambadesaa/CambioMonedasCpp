@@ -27,3 +27,7 @@ jobs:
         run: make release
       - name: Compare batch outputs and exit semantics
         run: python3 tests/compare_c_reference.py .ci/reference-c . cpp
+      - name: Match the reference C exhaustive boundary oracle
+        run: |
+          g++ -std=c++20 -O2 -I. tests/test_algorithm_boundary_oracle.cpp algoritmo_cambio.cpp bigint.cpp -o boundary_oracle
+          ./boundary_oracle
