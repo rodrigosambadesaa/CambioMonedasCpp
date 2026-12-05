@@ -42,6 +42,10 @@ jobs:
         run: g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -I. tests/bigint_oracle_cli.cpp bigint.cpp -o bigint_oracle.exe
       - name: Exact arithmetic including 10000-digit values
         run: python tests/test_bigint_property.py ./bigint_oracle.exe
+      - name: Assert allocation counts and inject OOM at each allocation
+        run: |
+          g++ -std=c++20 -O2 -g -Wall -Wextra -Werror -I. tests/test_bigint_allocations.cpp bigint.cpp -Wl,--wrap=malloc,--wrap=calloc -o bigint_allocations
+          ./bigint_allocations
       - name: Detect leaks on reuse and failure paths
         run: python tests/test_bigint_property.py ./bigint_oracle.exe --valgrind
 

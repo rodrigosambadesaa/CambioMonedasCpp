@@ -6,6 +6,7 @@
 int main(int argc, char **argv)
 {
     BigInt a = {0}, b = {0}, out = {0}, rem = {0};
+    BigInt *destination = &out;
     int ok = 0;
     int rc = 3;
 
@@ -20,6 +21,21 @@ int main(int argc, char **argv)
         ok = bigint_subtract(&a, &b, &out);
     else if (strcmp(argv[1], "mul") == 0)
         ok = bigint_multiply(&a, &b, &out);
+    else if (strcmp(argv[1], "add-a") == 0 || strcmp(argv[1], "add-b") == 0)
+    {
+        destination = argv[1][4] == 'a' ? &a : &b;
+        ok = bigint_add(&a, &b, destination);
+    }
+    else if (strcmp(argv[1], "sub-a") == 0 || strcmp(argv[1], "sub-b") == 0)
+    {
+        destination = argv[1][4] == 'a' ? &a : &b;
+        ok = bigint_subtract(&a, &b, destination);
+    }
+    else if (strcmp(argv[1], "mul-a") == 0 || strcmp(argv[1], "mul-b") == 0)
+    {
+        destination = argv[1][4] == 'a' ? &a : &b;
+        ok = bigint_multiply(&a, &b, destination);
+    }
     else if (strcmp(argv[1], "mul-reuse") == 0)
     {
         /* A multiplication yielding zero must release an existing destination. */
@@ -42,12 +58,12 @@ int main(int argc, char **argv)
         goto cleanup;
     }
 
-    if (!ok || !out.digits || (strcmp(argv[1], "div") == 0 && !rem.digits))
+    if (!ok || !destination->digits || (strcmp(argv[1], "div") == 0 && !rem.digits))
         goto cleanup;
     if (strcmp(argv[1], "div") == 0)
         printf("%s %s\n", out.digits, rem.digits);
     else
-        printf("%s\n", out.digits);
+        printf("%s\n", destination->digits);
     rc = 0;
 
 cleanup:
