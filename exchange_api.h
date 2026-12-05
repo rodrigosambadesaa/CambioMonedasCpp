@@ -15,7 +15,10 @@ std::optional<std::string> parse_reference_rate_json(const std::string &json,
 
 // The CLI passes its already normalized currency name.
 std::string iso_code(const std::string &name);
-struct DecimalRate { std::string numerator, denominator, printable; };
+struct DecimalRate
+{
+    std::string numerator, denominator, printable;
+};
 // Scientific notation is permitted only for remote provider responses.
 DecimalRate parse_decimal_rate(std::string digits, bool allow_exponent = false);
 DecimalRate read_stub_rate(const std::string &from, const std::string &to);

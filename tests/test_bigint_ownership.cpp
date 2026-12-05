@@ -68,7 +68,8 @@ static void test_bigint_general_division_buffers()
     bigint_free(&r);
 }
 
-int main() {
+int main()
+{
     test_bigint_general_division_buffers();
     test_bigint_word_division();
     BigInt source{}, left{}, zero{}, result{}, quotient{}, remainder{};

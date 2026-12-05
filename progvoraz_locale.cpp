@@ -61,7 +61,8 @@ static void normalize_token(const char *input, char *output, size_t output_size)
 }
 
 /* funcion is_token_alias: contiene la logica principal de esta operacion. */
-static int is_token_alias(const char *normalized, const char *alias_a, const char *alias_b, const char *alias_c, const char *alias_d)
+static int is_token_alias(const char *normalized, const char *alias_a, const char *alias_b,
+                          const char *alias_c, const char *alias_d)
 {
     return (alias_a != NULL && strings_equal_ignore_case(normalized, alias_a)) ||
            (alias_b != NULL && strings_equal_ignore_case(normalized, alias_b)) ||
@@ -92,14 +93,17 @@ int progvoraz_locale_set_from_code(const char *code)
 
     normalize_token(code, normalized, sizeof(normalized));
     /* if: comprueba strings_equal_ignore_case(normalized, "en") || strings_equal_ignore_case(normalized, "english") antes de ejecutar esta rama. */
-    if (strings_equal_ignore_case(normalized, "en") || strings_equal_ignore_case(normalized, "english"))
+    if (strings_equal_ignore_case(normalized, "en") ||
+        strings_equal_ignore_case(normalized, "english"))
     {
         g_progvoraz_lang = PROGVORAZ_LANG_EN;
         return 1;
     }
 
     /* if: comprueba strings_equal_ignore_case(normalized, "es") || strings_equal_ignore_case(normalized, "spanish") || strings_equal_ignore_case(normalized, "espanol") antes de ejecutar esta rama. */
-    if (strings_equal_ignore_case(normalized, "es") || strings_equal_ignore_case(normalized, "spanish") || strings_equal_ignore_case(normalized, "espanol"))
+    if (strings_equal_ignore_case(normalized, "es") ||
+        strings_equal_ignore_case(normalized, "spanish") ||
+        strings_equal_ignore_case(normalized, "espanol"))
     {
         g_progvoraz_lang = PROGVORAZ_LANG_ES;
         return 1;
@@ -146,13 +150,16 @@ const char *progvoraz_map_currency_key(const char *input)
     if (is_token_alias(normalized, "eur", "e", "euro", "euros"))
         return "euro";
     /* if: comprueba is_token_alias(normalized, "usd", "us", "dolar", "dollar") || strings_equal_ignore_case(normalized, "us_dollar") antes de ejecutar esta rama. */
-    if (is_token_alias(normalized, "usd", "us", "dolar", "dollar") || strings_equal_ignore_case(normalized, "us_dollar") || strings_equal_ignore_case(normalized, "dolares"))
+    if (is_token_alias(normalized, "usd", "us", "dolar", "dollar") ||
+        strings_equal_ignore_case(normalized, "us_dollar") ||
+        strings_equal_ignore_case(normalized, "dolares"))
         return "dolar";
     /* if: comprueba is_token_alias(normalized, "jpy", "yen", "japanese_yen", "yenes") antes de ejecutar esta rama. */
     if (is_token_alias(normalized, "jpy", "yen", "japanese_yen", "yenes"))
         return "yen";
     /* if: comprueba is_token_alias(normalized, "gbp", "libra", "pound", "british_pound") antes de ejecutar esta rama. */
-    if (is_token_alias(normalized, "gbp", "libra", "pound", "british_pound") || strings_equal_ignore_case(normalized, "libras"))
+    if (is_token_alias(normalized, "gbp", "libra", "pound", "british_pound") ||
+        strings_equal_ignore_case(normalized, "libras"))
         return "libra";
     /* if: comprueba is_token_alias(normalized, "chf", "franc", "franco_suizo", "swiss_franc") antes de ejecutar esta rama. */
     if (is_token_alias(normalized, "chf", "franc", "franco_suizo", "swiss_franc"))
@@ -184,25 +191,83 @@ static int cmd_equals(const char *text, const char *es, const char *en)
     normalize_token(es, normalized_es, sizeof(normalized_es));
     normalize_token(en, normalized_en, sizeof(normalized_en));
 
-    return strings_equal_ignore_case(normalized_text, normalized_es) || strings_equal_ignore_case(normalized_text, normalized_en);
+    return strings_equal_ignore_case(normalized_text, normalized_es) ||
+           strings_equal_ignore_case(normalized_text, normalized_en);
 }
 
-int progvoraz_cmd_is_exit(const char *text) { return cmd_equals(text, "salir", "exit") || strings_equal_ignore_case(text, "quit"); }
-int progvoraz_cmd_is_back(const char *text) { return cmd_equals(text, "volver", "back"); }
-int progvoraz_cmd_is_mode(const char *text) { return cmd_equals(text, "modo", "mode"); }
-int progvoraz_cmd_is_history(const char *text) { return cmd_equals(text, "historial", "history"); }
-int progvoraz_cmd_is_summary(const char *text) { return cmd_equals(text, "resumen", "summary"); }
-int progvoraz_cmd_is_snapshot(const char *text) { return cmd_equals(text, "snapshot", "snapshot"); }
-int progvoraz_cmd_is_restore(const char *text) { return cmd_equals(text, "restaurar", "restore"); }
-int progvoraz_cmd_is_report(const char *text) { return cmd_equals(text, "reporte", "report"); }
-int progvoraz_cmd_is_json(const char *text) { return cmd_equals(text, "json", "json"); }
-int progvoraz_cmd_is_convert(const char *text) { return cmd_equals(text, "convertir", "convert"); }
-int progvoraz_cmd_is_limited(const char *text) { return cmd_equals(text, "limitado", "limited"); }
-int progvoraz_cmd_is_unlimited(const char *text) { return cmd_equals(text, "ilimitado", "unlimited"); }
-int progvoraz_cmd_is_add(const char *text) { return cmd_equals(text, "anadir", "add"); }
-int progvoraz_cmd_is_remove(const char *text) { return cmd_equals(text, "quitar", "remove"); }
-int progvoraz_cmd_is_calculate(const char *text) { return cmd_equals(text, "calcular", "calculate"); }
-int progvoraz_cmd_is_register(const char *text) { return cmd_equals(text, "caja", "register"); }
-int progvoraz_cmd_is_specific(const char *text) { return cmd_equals(text, "especifico", "specific"); }
-int progvoraz_cmd_is_traditional(const char *text) { return cmd_equals(text, "tradicional", "traditional"); }
-int progvoraz_cmd_is_limit(const char *text) { return cmd_equals(text, "limite", "limit"); }
+int progvoraz_cmd_is_exit(const char *text)
+{
+    return cmd_equals(text, "salir", "exit") || strings_equal_ignore_case(text, "quit");
+}
+int progvoraz_cmd_is_back(const char *text)
+{
+    return cmd_equals(text, "volver", "back");
+}
+int progvoraz_cmd_is_mode(const char *text)
+{
+    return cmd_equals(text, "modo", "mode");
+}
+int progvoraz_cmd_is_history(const char *text)
+{
+    return cmd_equals(text, "historial", "history");
+}
+int progvoraz_cmd_is_summary(const char *text)
+{
+    return cmd_equals(text, "resumen", "summary");
+}
+int progvoraz_cmd_is_snapshot(const char *text)
+{
+    return cmd_equals(text, "snapshot", "snapshot");
+}
+int progvoraz_cmd_is_restore(const char *text)
+{
+    return cmd_equals(text, "restaurar", "restore");
+}
+int progvoraz_cmd_is_report(const char *text)
+{
+    return cmd_equals(text, "reporte", "report");
+}
+int progvoraz_cmd_is_json(const char *text)
+{
+    return cmd_equals(text, "json", "json");
+}
+int progvoraz_cmd_is_convert(const char *text)
+{
+    return cmd_equals(text, "convertir", "convert");
+}
+int progvoraz_cmd_is_limited(const char *text)
+{
+    return cmd_equals(text, "limitado", "limited");
+}
+int progvoraz_cmd_is_unlimited(const char *text)
+{
+    return cmd_equals(text, "ilimitado", "unlimited");
+}
+int progvoraz_cmd_is_add(const char *text)
+{
+    return cmd_equals(text, "anadir", "add");
+}
+int progvoraz_cmd_is_remove(const char *text)
+{
+    return cmd_equals(text, "quitar", "remove");
+}
+int progvoraz_cmd_is_calculate(const char *text)
+{
+    return cmd_equals(text, "calcular", "calculate");
+}
+int progvoraz_cmd_is_register(const char *text)
+{
+    return cmd_equals(text, "caja", "register");
+}
+int progvoraz_cmd_is_specific(const char *text)
+{
+    return cmd_equals(text, "especifico", "specific");
+}
+int progvoraz_cmd_is_traditional(const char *text)
+{
+    return cmd_equals(text, "tradicional", "traditional");
+}
+int progvoraz_cmd_is_limit(const char *text)
+{
+    return cmd_equals(text, "limite", "limit");
+}

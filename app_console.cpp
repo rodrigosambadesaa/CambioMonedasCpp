@@ -121,7 +121,8 @@ static void normalizar_clave(const char *origen, char *destino, size_t tamDestin
             destino[j++] = 'i';
         else if (c == 0xF3 || c == 0xD3 || c == 0xA2 || c == 0xE0)
             destino[j++] = 'o';
-        else if (c == 0xFA || c == 0xDA || c == 0xFC || c == 0xDC || c == 0xA3 || c == 0x81 || c == 0x9A)
+        else if (c == 0xFA || c == 0xDA || c == 0xFC || c == 0xDC || c == 0xA3 || c == 0x81 ||
+                 c == 0x9A)
             destino[j++] = 'u';
         else if (c == 0xF1 || c == 0xD1 || c == 0xA4 || c == 0xA5)
             destino[j++] = 'n';
@@ -195,15 +196,18 @@ static int menu_global_command(const char *command)
             args.push_back(prompt_value("Cantidades recibidas, separadas por comas: "));
             args.push_back(prompt_value("Cantidades entregadas, separadas por comas: "));
             std::string answer = prompt_value("Actualizar stock (s/n): ");
-            if (answer == "s" || answer == "S" || answer == "si" ||
-                answer == "yes" || answer == "y")
+            if (answer == "s" || answer == "S" || answer == "si" || answer == "yes" ||
+                answer == "y")
                 args.push_back("--specific-stock");
         }
-        else return 0;
+        else
+            return 0;
         std::vector<char *> argv;
-        for (auto &value : args) argv.push_back(value.data());
+        for (auto &value : args)
+            argv.push_back(value.data());
         int status = run_portable_cli(static_cast<int>(argv.size()), argv.data());
-        if (status != 0) printf("Operacion no completada (codigo %d).\n", status);
+        if (status != 0)
+            printf("Operacion no completada (codigo %d).\n", status);
         return 1;
     }
     catch (const std::exception &error)
@@ -248,9 +252,9 @@ static int pedir_opcion(void)
     a_minusculas(comando);
     if (progvoraz_cmd_is_exit(comando))
         return -2;
-    if (menu_global_command(comando)) return -9;
-    if (strcmp(comando, "a") == 0 || strcmp(comando, "b") == 0 ||
-        strcmp(comando, "c") == 0)
+    if (menu_global_command(comando))
+        return -9;
+    if (strcmp(comando, "a") == 0 || strcmp(comando, "b") == 0 || strcmp(comando, "c") == 0)
         return (int)comando[0];
     return 0;
 }
@@ -270,7 +274,8 @@ static int pedir_cantidad(BigInt *cantidad)
     char comando[2048];
     BigInt tmp = {0};
 
-    printf("Cantidad en centimos (0, volver, limite, cercano, especifico, historial, resumen o salir): ");
+    printf(
+        "Cantidad en centimos (0, volver, limite, cercano, especifico, historial, resumen o salir): ");
     if (!leer_linea(buffer, sizeof(buffer)))
         return -1;
 
@@ -411,7 +416,8 @@ static void limpiar_arreglo(BigIntArray *arr)
         bigint_array_free(arr);
 }
 
-[[maybe_unused]] static int cambio_greedy_legacy(const BigInt *monto, const BigIntArray *denominaciones, BigIntArray *solucion)
+[[maybe_unused]] static int
+cambio_greedy_legacy(const BigInt *monto, const BigIntArray *denominaciones, BigIntArray *solucion)
 {
     BigInt restante = {0};
 
@@ -468,7 +474,9 @@ static void limpiar_arreglo(BigIntArray *arr)
     }
 }
 
-[[maybe_unused]] static int cambio_stock_greedy_legacy(const BigInt *monto, const BigIntArray *denominaciones, BigIntArray *solucion, BigIntArray *stock)
+[[maybe_unused]] static int cambio_stock_greedy_legacy(const BigInt *monto,
+                                                       const BigIntArray *denominaciones,
+                                                       BigIntArray *solucion, BigIntArray *stock)
 {
     BigInt restante = {0};
     BigIntArray stockTrabajo = {};
@@ -508,7 +516,8 @@ static void limpiar_arreglo(BigIntArray *arr)
 
         if (bigint_compare(&maxUsables, &stockTrabajo.items[i]) > 0)
         {
-            if (!bigint_set(&tomar, &stockTrabajo.items[i]) && !bigint_init(&tomar, stockTrabajo.items[i].digits))
+            if (!bigint_set(&tomar, &stockTrabajo.items[i]) &&
+                !bigint_init(&tomar, stockTrabajo.items[i].digits))
                 goto fallo;
         }
         else
@@ -609,14 +618,17 @@ static int cambio(const BigInt *monto, const BigIntArray *denominaciones, BigInt
     return calcular_cambio_optimo(monto, denominaciones, solucion);
 }
 
-static int cambio_stock(const BigInt *monto, const BigIntArray *denominaciones, BigIntArray *solucion, BigIntArray *stock)
+static int cambio_stock(const BigInt *monto, const BigIntArray *denominaciones,
+                        BigIntArray *solucion, BigIntArray *stock)
 {
     if (!calcular_cambio_optimo_stock(monto, denominaciones, stock, solucion))
         return 0;
-    for (size_t i = 0; i < stock->len; ++i) {
+    for (size_t i = 0; i < stock->len; ++i)
+    {
         BigInt nuevo = {0};
         if (!bigint_subtract(&stock->items[i], &solucion->items[i], &nuevo) ||
-            !bigint_array_set(stock, i, &nuevo)) {
+            !bigint_array_set(stock, i, &nuevo))
+        {
             bigint_free(&nuevo);
             limpiar_arreglo(solucion);
             return 0;
@@ -626,14 +638,18 @@ static int cambio_stock(const BigInt *monto, const BigIntArray *denominaciones, 
     return 1;
 }
 
-static void imprimir_resultado(const BigIntArray *monedas, const BigIntArray *solucion, const BigIntArray *stock, int usarStock)
+static void imprimir_resultado(const BigIntArray *monedas, const BigIntArray *solucion,
+                               const BigIntArray *stock, int usarStock)
 {
-    if (const char *enabled = std::getenv("PROGVORAZ_JSON"); enabled && *enabled) {
+    if (const char *enabled = std::getenv("PROGVORAZ_JSON"); enabled && *enabled)
+    {
         printf("{\"resultado\": [");
-        for (size_t i = 0; i < monedas->len; ++i) {
-            if (i) printf(",");
-            printf("{\"denominacion\": \"%s\", \"cantidad\": \"%s\"",
-                   monedas->items[i].digits, solucion->items[i].digits);
+        for (size_t i = 0; i < monedas->len; ++i)
+        {
+            if (i)
+                printf(",");
+            printf("{\"denominacion\": \"%s\", \"cantidad\": \"%s\"", monedas->items[i].digits,
+                   solucion->items[i].digits);
             if (usarStock && stock)
                 printf(", \"stock\": \"%s\"", stock->items[i].digits);
             printf("}");
@@ -648,18 +664,18 @@ static void imprimir_resultado(const BigIntArray *monedas, const BigIntArray *so
     for (size_t i = 0; i < monedas->len; i++)
     {
         if (usarStock)
-            printf("Moneda %s c  -> cantidad %s | stock %s\n", monedas->items[i].digits, solucion->items[i].digits, stock->items[i].digits);
+            printf("Moneda %s c  -> cantidad %s | stock %s\n", monedas->items[i].digits,
+                   solucion->items[i].digits, stock->items[i].digits);
         else
-            printf("Moneda %s c  -> cantidad %s\n", monedas->items[i].digits, solucion->items[i].digits);
+            printf("Moneda %s c  -> cantidad %s\n", monedas->items[i].digits,
+                   solucion->items[i].digits);
     }
 
     dibujar_linea();
 }
 
-void app_console_imprimir_resultado(const BigIntArray *monedas,
-                                       const BigIntArray *solucion,
-                                       const BigIntArray *stock,
-                                       int usarStock)
+void app_console_imprimir_resultado(const BigIntArray *monedas, const BigIntArray *solucion,
+                                    const BigIntArray *stock, int usarStock)
 {
     imprimir_resultado(monedas, solucion, stock, usarStock);
 }
@@ -670,11 +686,13 @@ static void imprimir_stock_administrador(const BigIntArray *monedas, const BigIn
     printf("Panel Administrador (Consola)\n");
     dibujar_linea();
     for (size_t i = 0; i < monedas->len; i++)
-        printf("[%zu] Denom %s c -> stock %s\n", i + 1, monedas->items[i].digits, stock->items[i].digits);
+        printf("[%zu] Denom %s c -> stock %s\n", i + 1, monedas->items[i].digits,
+               stock->items[i].digits);
     dibujar_linea();
 }
 
-[[maybe_unused]] static int aplicar_cambio_administrador(BigIntArray *stock, size_t idx, const BigInt *delta, int esSuma)
+[[maybe_unused]] static int aplicar_cambio_administrador(BigIntArray *stock, size_t idx,
+                                                         const BigInt *delta, int esSuma)
 {
     BigInt nuevo = {0};
 
@@ -705,163 +723,210 @@ static void imprimir_stock_administrador(const BigIntArray *monedas, const BigIn
 // or an inclusive range (N-M) in the traditional coin-change submenu.
 static bool parse_restriccion(const std::string &raw, size_t *minimum, size_t *maximum)
 {
-    if (!minimum || !maximum) return false;
+    if (!minimum || !maximum)
+        return false;
     std::string text;
-    for (unsigned char c : raw) if (!isspace(c)) text.push_back(static_cast<char>(c));
-    if (text.empty()) return false;
-    auto parse = [](const std::string &value, size_t *target) {
-        if (value.empty()) return false;
-        for (unsigned char c : value) if (!isdigit(c)) return false;
-        try {
-            size_t used=0;
-            unsigned long long n=std::stoull(value,&used);
-            if (used!=value.size() || n>std::numeric_limits<size_t>::max()) return false;
-            *target=static_cast<size_t>(n);
+    for (unsigned char c : raw)
+        if (!isspace(c))
+            text.push_back(static_cast<char>(c));
+    if (text.empty())
+        return false;
+    auto parse = [](const std::string &value, size_t *target)
+    {
+        if (value.empty())
+            return false;
+        for (unsigned char c : value)
+            if (!isdigit(c))
+                return false;
+        try
+        {
+            size_t used = 0;
+            unsigned long long n = std::stoull(value, &used);
+            if (used != value.size() || n > std::numeric_limits<size_t>::max())
+                return false;
+            *target = static_cast<size_t>(n);
             return true;
-        } catch (...) { return false; }
+        }
+        catch (...)
+        {
+            return false;
+        }
     };
-    if (text[0]=='=') {
-        if (!parse(text.substr(1),minimum)) return false;
-        *maximum=*minimum;
+    if (text[0] == '=')
+    {
+        if (!parse(text.substr(1), minimum))
+            return false;
+        *maximum = *minimum;
         return true;
     }
-    size_t separator=text.find('-');
-    if (separator!=std::string::npos) {
-        if (!parse(text.substr(0,separator),minimum) ||
-            !parse(text.substr(separator+1),maximum)) return false;
-        return *minimum<=*maximum;
+    size_t separator = text.find('-');
+    if (separator != std::string::npos)
+    {
+        if (!parse(text.substr(0, separator), minimum) ||
+            !parse(text.substr(separator + 1), maximum))
+            return false;
+        return *minimum <= *maximum;
     }
-    *minimum=0;
-    return parse(text,maximum);
+    *minimum = 0;
+    return parse(text, maximum);
 }
 
 static bool aceptar_sugerencia(void)
 {
     char reply[32];
     printf("Aceptar sugerencia? (si/no): ");
-    if (!leer_linea(reply,sizeof(reply))) return false;
+    if (!leer_linea(reply, sizeof(reply)))
+        return false;
     a_minusculas(reply);
-    return strcmp(reply,"si")==0 || strcmp(reply,"s")==0 ||
-           strcmp(reply,"yes")==0 || strcmp(reply,"y")==0;
+    return strcmp(reply, "si") == 0 || strcmp(reply, "s") == 0 || strcmp(reply, "yes") == 0 ||
+           strcmp(reply, "y") == 0;
 }
 
 static int flujo_cambio_avanzado(const char *clave, const BigIntArray *denominaciones,
-                                BigIntArray *stock, int usar_stock, bool con_limite)
+                                 BigIntArray *stock, int usar_stock, bool con_limite)
 {
-    size_t minimum=0,maximum=std::numeric_limits<size_t>::max();
-    if (con_limite) {
+    size_t minimum = 0, maximum = std::numeric_limits<size_t>::max();
+    if (con_limite)
+    {
         char range[128];
         printf("Restriccion de monedas (N, =N, N-M): ");
-        if (!leer_linea(range,sizeof(range))) return 0;
-        if (!parse_restriccion(range,&minimum,&maximum)) {
+        if (!leer_linea(range, sizeof(range)))
+            return 0;
+        if (!parse_restriccion(range, &minimum, &maximum))
+        {
             printf("Restriccion invalida.\n");
             return 1;
         }
     }
-    BigInt amount{nullptr},covered{nullptr};
+    BigInt amount{nullptr}, covered{nullptr};
     BigIntArray solution{};
-    int state=pedir_cantidad(&amount);
-    if (state==-1 || state==3) {bigint_free(&amount);return 0;}
-    if (state!=1 || bigint_is_zero(&amount)) {
+    int state = pedir_cantidad(&amount);
+    if (state == -1 || state == 3)
+    {
+        bigint_free(&amount);
+        return 0;
+    }
+    if (state != 1 || bigint_is_zero(&amount))
+    {
         printf("Importe invalido o cancelado.\n");
         bigint_free(&amount);
         return 1;
     }
-    int ok=usar_stock
-        ? calcular_cambio_optimo_stock_con_rango(&amount,denominaciones,stock,
-                                                 minimum,maximum,&solution)
-        : calcular_cambio_optimo_con_rango(&amount,denominaciones,
-                                           minimum,maximum,&solution);
-    bool partial=false;
-    if (!ok) {
-        ok=usar_stock
-            ? calcular_cambio_cercano_stock_con_rango(&amount,denominaciones,stock,
-                        minimum,maximum,&covered,&solution)
-            : calcular_cambio_cercano_con_rango(&amount,denominaciones,
-                        minimum,maximum,&covered,&solution);
-        partial=ok && bigint_compare(&covered,&amount)<0;
+    int ok = usar_stock ? calcular_cambio_optimo_stock_con_rango(&amount, denominaciones, stock,
+                                                                 minimum, maximum, &solution)
+                        : calcular_cambio_optimo_con_rango(&amount, denominaciones, minimum,
+                                                           maximum, &solution);
+    bool partial = false;
+    if (!ok)
+    {
+        ok = usar_stock ? calcular_cambio_cercano_stock_con_rango(
+                              &amount, denominaciones, stock, minimum, maximum, &covered, &solution)
+                        : calcular_cambio_cercano_con_rango(&amount, denominaciones, minimum,
+                                                            maximum, &covered, &solution);
+        partial = ok && bigint_compare(&covered, &amount) < 0;
     }
-    if (!ok) {
+    if (!ok)
+    {
         printf("No existe cambio exacto ni sugerencia cercana positiva.\n");
-        bigint_free(&amount);bigint_free(&covered);
+        bigint_free(&amount);
+        bigint_free(&covered);
         bigint_array_free(&solution);
         return 1;
     }
-    if (partial) {
+    if (partial)
+    {
         BigInt missing{nullptr};
-        if (bigint_subtract(&amount,&covered,&missing))
-            printf("Sugerencia cercana: cubrir %s c (faltan %s c).\n",
-                   covered.digits,missing.digits);
+        if (bigint_subtract(&amount, &covered, &missing))
+            printf("Sugerencia cercana: cubrir %s c (faltan %s c).\n", covered.digits,
+                   missing.digits);
         bigint_free(&missing);
-        if (!aceptar_sugerencia()) {
+        if (!aceptar_sugerencia())
+        {
             printf("Sugerencia rechazada; el stock no se modifica.\n");
-            bigint_free(&amount);bigint_free(&covered);
+            bigint_free(&amount);
+            bigint_free(&covered);
             bigint_array_free(&solution);
             return 1;
         }
     }
-    if (usar_stock) {
+    if (usar_stock)
+    {
         BigIntArray updated{};
-        if (!consumir_stock_moneda_transaccional(clave,&solution,&updated)) {
+        if (!consumir_stock_moneda_transaccional(clave, &solution, &updated))
+        {
             printf("El inventario ha cambiado o no se pudo guardar.\n");
             bigint_array_free(stock);
-            cargar_stock_moneda(clave,stock);
-            bigint_free(&amount);bigint_free(&covered);
+            cargar_stock_moneda(clave, stock);
+            bigint_free(&amount);
+            bigint_free(&covered);
             bigint_array_free(&solution);
             return 1;
         }
         bigint_array_free(stock);
-        *stock=updated;
+        *stock = updated;
     }
     BigInt total{nullptr};
-    bigint_init(&total,"0");
-    for (size_t i=0;i<solution.len;++i) {
+    bigint_init(&total, "0");
+    for (size_t i = 0; i < solution.len; ++i)
+    {
         BigInt next{nullptr};
-        if (!bigint_add(&total,&solution.items[i],&next)) {
-            bigint_free(&next);break;
+        if (!bigint_add(&total, &solution.items[i], &next))
+        {
+            bigint_free(&next);
+            break;
         }
-        bigint_free(&total);total=next;
+        bigint_free(&total);
+        total = next;
     }
-    printf("Cambio aceptado: %s centimos; piezas=%s.\n",
-           partial ? covered.digits : amount.digits,
+    printf("Cambio aceptado: %s centimos; piezas=%s.\n", partial ? covered.digits : amount.digits,
            total.digits ? total.digits : "desconocido");
-    app_console_imprimir_resultado(denominaciones,&solution,stock,usar_stock);
+    app_console_imprimir_resultado(denominaciones, &solution, stock, usar_stock);
     bigint_free(&total);
-    bigint_free(&amount);bigint_free(&covered);
+    bigint_free(&amount);
+    bigint_free(&covered);
     bigint_array_free(&solution);
     return 1;
 }
 
 // Currency-scoped sub-option: reuse independent C++ --specific validation
 // and atomic stock update, preserving the selected currency automatically.
-static int ejecutar_especifico_moneda(const char *clave,
-                                     const BigIntArray *denominaciones,
-                                     BigIntArray *stock, bool con_stock)
+static int ejecutar_especifico_moneda(const char *clave, const BigIntArray *denominaciones,
+                                      BigIntArray *stock, bool con_stock)
 {
-    if (!clave || !denominaciones || !denominaciones->items) return 1;
+    if (!clave || !denominaciones || !denominaciones->items)
+        return 1;
     printf("Denominaciones: ");
-    for (size_t i=0;i<denominaciones->len;++i)
-        printf("%s%s",i?", ":"",denominaciones->items[i].digits);
+    for (size_t i = 0; i < denominaciones->len; ++i)
+        printf("%s%s", i ? ", " : "", denominaciones->items[i].digits);
     printf("\n");
-    char recibidas[4096],devueltas[4096];
+    char recibidas[4096], devueltas[4096];
     printf("Cantidades recibidas, separadas por comas: ");
-    if (!leer_linea(recibidas,sizeof(recibidas))) return 0;
+    if (!leer_linea(recibidas, sizeof(recibidas)))
+        return 0;
     printf("Cantidades entregadas, separadas por comas: ");
-    if (!leer_linea(devueltas,sizeof(devueltas))) return 0;
-    std::vector<std::string> args={"progvoraz","--specific",clave,recibidas,devueltas};
-    if (con_stock) args.push_back("--specific-stock");
+    if (!leer_linea(devueltas, sizeof(devueltas)))
+        return 0;
+    std::vector<std::string> args = {"progvoraz", "--specific", clave, recibidas, devueltas};
+    if (con_stock)
+        args.push_back("--specific-stock");
     std::vector<char *> argv;
-    for (auto &item:args) argv.push_back(item.data());
-    int status=run_portable_cli(static_cast<int>(argv.size()),argv.data());
-    if (status!=0) {
-        printf("Cambio especifico rechazado (codigo %d).\n",status);
-    } else if (con_stock && stock) {
+    for (auto &item : args)
+        argv.push_back(item.data());
+    int status = run_portable_cli(static_cast<int>(argv.size()), argv.data());
+    if (status != 0)
+    {
+        printf("Cambio especifico rechazado (codigo %d).\n", status);
+    }
+    else if (con_stock && stock)
+    {
         BigIntArray latest{};
-        if (cargar_stock_moneda(clave,&latest) &&
-            latest.len==denominaciones->len) {
+        if (cargar_stock_moneda(clave, &latest) && latest.len == denominaciones->len)
+        {
             bigint_array_free(stock);
-            *stock=latest;
-        } else {
+            *stock = latest;
+        }
+        else
+        {
             bigint_array_free(&latest);
             printf("Cambio aplicado; no se pudo refrescar el inventario mostrado.\n");
         }
@@ -871,10 +936,11 @@ static int ejecutar_especifico_moneda(const char *clave,
 
 static void mostrar_resumen_moneda_seleccionada(const char *clave)
 {
-    std::vector<std::string> args={"progvoraz","--summary",clave};
+    std::vector<std::string> args = {"progvoraz", "--summary", clave};
     std::vector<char *> argv;
-    for (auto &item:args) argv.push_back(item.data());
-    if (run_portable_cli(static_cast<int>(argv.size()),argv.data())!=0)
+    for (auto &item : args)
+        argv.push_back(item.data());
+    if (run_portable_cli(static_cast<int>(argv.size()), argv.data()) != 0)
         printf("No se pudo consultar el resumen de la moneda.\n");
 }
 
@@ -891,16 +957,18 @@ static void mostrar_monedas_disponibles(void)
     printf("--- Divisas disponibles ---\n");
     while (source >> token)
     {
-        const bool numeric = !token.empty() &&
-            std::all_of(token.begin(),token.end(),[](unsigned char c){return std::isdigit(c)!=0;});
-        if (numeric || !displayed.insert(token).second) continue;
+        const bool numeric =
+            !token.empty() && std::all_of(token.begin(), token.end(),
+                                          [](unsigned char c) { return std::isdigit(c) != 0; });
+        if (numeric || !displayed.insert(token).second)
+            continue;
         BigIntArray denominations{};
         BigIntArray inventory{};
-        const bool valid = cargar_denominaciones_moneda(token.c_str(),&denominations) &&
-                           cargar_stock_moneda(token.c_str(),&inventory) &&
-                           denominations.len == inventory.len && denominations.len>0;
+        const bool valid = cargar_denominaciones_moneda(token.c_str(), &denominations) &&
+                           cargar_stock_moneda(token.c_str(), &inventory) &&
+                           denominations.len == inventory.len && denominations.len > 0;
         if (valid)
-            printf("  %s: %zu denominaciones\n",token.c_str(),denominations.len);
+            printf("  %s: %zu denominaciones\n", token.c_str(), denominations.len);
         bigint_array_free(&denominations);
         bigint_array_free(&inventory);
     }
@@ -1111,8 +1179,8 @@ int app_console_run(void)
                     }
 
                     BigIntArray stockNuevo = {};
-                    if (!ajustar_stock_moneda_transaccional(monedaClave, idxDenom,
-                                                            &delta, esSuma, &stockNuevo))
+                    if (!ajustar_stock_moneda_transaccional(monedaClave, idxDenom, &delta, esSuma,
+                                                            &stockNuevo))
                     {
                         printf("No se pudo aplicar el cambio de stock (revisa disponibilidad).\n");
                         bigint_array_free(&stock);
@@ -1145,10 +1213,14 @@ int app_console_run(void)
 
                 if (estadoCantidad == 7)
                 {
-                    int keepRunning=ejecutar_especifico_moneda(
-                        monedaClave,&monedas,&stock,opcion=='b');
+                    int keepRunning =
+                        ejecutar_especifico_moneda(monedaClave, &monedas, &stock, opcion == 'b');
                     bigint_free(&cantidad);
-                    if (!keepRunning) {ejecutando=0;break;}
+                    if (!keepRunning)
+                    {
+                        ejecutando = 0;
+                        break;
+                    }
                     continue;
                 }
                 if (estadoCantidad == 8)
@@ -1166,10 +1238,14 @@ int app_console_run(void)
 
                 if (estadoCantidad == 5 || estadoCantidad == 6)
                 {
-                    int status = flujo_cambio_avanzado(monedaClave,&monedas,&stock,
-                                                     opcion=='b',estadoCantidad==5);
+                    int status = flujo_cambio_avanzado(monedaClave, &monedas, &stock, opcion == 'b',
+                                                       estadoCantidad == 5);
                     bigint_free(&cantidad);
-                    if (!status) {ejecutando=0;break;}
+                    if (!status)
+                    {
+                        ejecutando = 0;
+                        break;
+                    }
                     continue;
                 }
 
@@ -1207,7 +1283,8 @@ int app_console_run(void)
                     if (resultado)
                     {
                         BigIntArray stockNuevo = {};
-                        if (consumir_stock_moneda_transaccional(monedaClave, &solucion, &stockNuevo))
+                        if (consumir_stock_moneda_transaccional(monedaClave, &solucion,
+                                                                &stockNuevo))
                         {
                             bigint_array_free(&stock);
                             stock = stockNuevo;
@@ -1215,7 +1292,8 @@ int app_console_run(void)
                         }
                         else
                         {
-                            printf("Inventario modificado por otro proceso o error al persistir.\n");
+                            printf(
+                                "Inventario modificado por otro proceso o error al persistir.\n");
                             bigint_array_free(&stock);
                             cargar_stock_moneda(monedaClave, &stock);
                         }

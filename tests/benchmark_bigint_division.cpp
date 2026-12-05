@@ -15,21 +15,21 @@ static int run_case(const char *label, const char *a_text, const char *b_text,
     if (!bigint_init(&a, a_text) || !bigint_init(&b, b_text))
         goto cleanup;
     /* Warm up and validate before measuring repeated destination replacement. */
-    if (!bigint_divmod(&a, &b, &q, &r) ||
-        strcmp(q.digits, expected_q) || strcmp(r.digits, expected_r))
+    if (!bigint_divmod(&a, &b, &q, &r) || strcmp(q.digits, expected_q) ||
+        strcmp(r.digits, expected_r))
         goto cleanup;
     start = clock();
     for (i = 0; i < repetitions; ++i)
     {
-        if (!bigint_divmod(&a, &b, &q, &r) ||
-            strcmp(q.digits, expected_q) || strcmp(r.digits, expected_r))
+        if (!bigint_divmod(&a, &b, &q, &r) || strcmp(q.digits, expected_q) ||
+            strcmp(r.digits, expected_r))
             goto cleanup;
     }
     end = clock();
     if (start == (clock_t)-1 || end == (clock_t)-1 || end < start)
         goto cleanup;
-    printf("%s,%zu,%zu,%u,%.9f\n", label, strlen(a_text), strlen(b_text),
-           repetitions, (double)(end - start) / CLOCKS_PER_SEC / repetitions);
+    printf("%s,%zu,%zu,%u,%.9f\n", label, strlen(a_text), strlen(b_text), repetitions,
+           (double)(end - start) / CLOCKS_PER_SEC / repetitions);
     ok = 1;
 cleanup:
     if (!ok)
@@ -63,10 +63,8 @@ int main(void)
     memset(q, '1', 10000);
     a[10000] = q[10000] = '\0';
     puts("case,dividend_digits,divisor_digits,repetitions,cpu_seconds_per_operation");
-    if (!run_case("word", a, "9", q, "0", 1000) ||
-        !general_case(128, 1000) ||
-        !general_case(512, 100) ||
-        !general_case(2048, 10))
+    if (!run_case("word", a, "9", q, "0", 1000) || !general_case(128, 1000) ||
+        !general_case(512, 100) || !general_case(2048, 10))
         return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }

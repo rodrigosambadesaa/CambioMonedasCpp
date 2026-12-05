@@ -23,46 +23,62 @@
 #include <system_error>
 
 namespace fs = std::filesystem;
-namespace {
-bool numeric(const std::string &s) {
-    return !s.empty() && std::all_of(s.begin(), s.end(),
-        [](unsigned char c) { return c >= '0' && c <= '9'; });
+namespace
+{
+bool numeric(const std::string &s)
+{
+    return !s.empty() &&
+           std::all_of(s.begin(), s.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
 }
 
-std::string lowercase(std::string s) {
+std::string lowercase(std::string s)
+{
     std::transform(s.begin(), s.end(), s.begin(),
-        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
 }
-}
+} // namespace
 
-std::string trim(std::string input) {
+std::string trim(std::string input)
+{
     const auto start = input.find_first_not_of(" \r\n\t");
-    if (start == std::string::npos) return "";
+    if (start == std::string::npos)
+        return "";
     const auto end = input.find_last_not_of(" \r\n\t");
     return input.substr(start, end - start + 1);
 }
 
-std::vector<std::string> split(const std::string &line, char delim) {
+std::vector<std::string> split(const std::string &line, char delim)
+{
     std::vector<std::string> result;
     std::istringstream stream(line);
     std::string item;
-    while (std::getline(stream, item, delim)) result.push_back(trim(item));
+    while (std::getline(stream, item, delim))
+        result.push_back(trim(item));
     return result;
 }
 
-bool nonnegative_size(const std::string &s, size_t &value) {
-    if (!numeric(s)) return false;
-    try {
+bool nonnegative_size(const std::string &s, size_t &value)
+{
+    if (!numeric(s))
+        return false;
+    try
+    {
         size_t used = 0;
         unsigned long long n = std::stoull(s, &used);
-        if (used != s.size() || n >= std::numeric_limits<size_t>::max()) return false;
+        if (used != s.size() || n >= std::numeric_limits<size_t>::max())
+            return false;
         value = static_cast<size_t>(n);
         return true;
-    } catch (...) { return false; }
+    }
+    catch (...)
+    {
+        return false;
+    }
 }
 
-namespace {
+namespace
+{
 // Preserve trailing empty fields. std::getline on a stringstream discards
 // the last empty field, making an explicit empty amount appear omitted.
 bool parse_batch_fields(std::string line, std::vector<std::string> &fields)
@@ -79,15 +95,16 @@ bool parse_batch_fields(std::string line, std::vector<std::string> &fields)
         if (fields.size() == 4)
             return false;
         const size_t comma = line.find(',', start);
-        fields.push_back(trim(line.substr(start, comma == std::string::npos
-            ? std::string::npos : comma - start)));
+        fields.push_back(trim(
+            line.substr(start, comma == std::string::npos ? std::string::npos : comma - start)));
         if (comma == std::string::npos)
             return true;
         start = comma + 1;
     }
 }
 
-struct CoinRange {
+struct CoinRange
+{
     std::optional<size_t> minimum, maximum;
 };
 
@@ -121,20 +138,21 @@ bool parse_coin_range(const std::string &text, CoinRange &range)
     return true;
 }
 
-void reject_row(std::ostream &out, std::ostream *log, size_t line,
-                const std::string &amount, const char *note, const char *diagnostic)
+void reject_row(std::ostream &out, std::ostream *log, size_t line, const std::string &amount,
+                const char *note, const char *diagnostic)
 {
     csv_row(out, {"", "", amount, "ERROR", note});
     logger_write(log, std::string(diagnostic) + " at line " + std::to_string(line));
 }
-}
+} // namespace
 
-void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
-                   bool english, const BatchBlocks &denoms, const BatchBlocks &stocks,
+void process_batch(std::istream &in, std::ostream &out, std::ostream *log, bool english,
+                   const BatchBlocks &denoms, const BatchBlocks &stocks,
                    const BatchOperations &operations)
 {
-    csv_row(out, english ? std::vector<std::string>{"mode","currency","amount","result","note"}
-                        : std::vector<std::string>{"modo","moneda","monto","resultado","nota"});
+    csv_row(out, english
+                     ? std::vector<std::string>{"mode", "currency", "amount", "result", "note"}
+                     : std::vector<std::string>{"modo", "moneda", "monto", "resultado", "nota"});
     std::string line;
     size_t line_number = 0;
     while (std::getline(in, line))
@@ -152,11 +170,11 @@ void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
         if (line_number == 1 && (lowercase(row[0]) == "mode" || lowercase(row[0]) == "modo"))
             continue;
 
-        auto field = [&](size_t index, const std::string &fallback) {
-            return index < row.size() ? row[index] : fallback;
-        };
+        auto field = [&](size_t index, const std::string &fallback)
+        { return index < row.size() ? row[index] : fallback; };
         std::string mode = lowercase(field(0, "a"));
-        if (mode.empty()) mode = "a";
+        if (mode.empty())
+            mode = "a";
         const std::string amount = field(2, "0");
         if (mode != "a" && mode != "b" && mode != "c")
         {
@@ -181,12 +199,13 @@ void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
         if (!operations.valid(key, denoms, stocks))
         {
             reject_row(out, log, line_number, amount,
-                       english ? "currency not found" : "moneda no encontrada", "currency not found");
+                       english ? "currency not found" : "moneda no encontrada",
+                       "currency not found");
             continue;
         }
 
-        const auto result = operations.calculate(amount, key, mode != "a",
-                                                  range.minimum, range.maximum, denoms, stocks);
+        const auto result = operations.calculate(amount, key, mode != "a", range.minimum,
+                                                 range.maximum, denoms, stocks);
         if (!result)
         {
             csv_row(out, {"", key, amount, "NO", english ? "no solution" : "sin solucion"});
@@ -209,7 +228,8 @@ void process_batch(std::istream &in, std::ostream &out, std::ostream *log,
         throw std::runtime_error("No se pudo completar salida CSV");
 }
 
-namespace {
+namespace
+{
 // Publish a complete CSV beside its destination only after all processing
 // and diagnostic writes have succeeded. Never follow a destination link.
 // The CRT text mode may swallow Ctrl-Z or translate CRLF before parsing.
@@ -219,7 +239,7 @@ class BinaryBatchInput
 #ifdef _WIN32
     int previous_ = -1;
 #endif
-public:
+  public:
     explicit BinaryBatchInput(bool use_stdin)
     {
 #ifdef _WIN32
@@ -249,7 +269,8 @@ public:
 class StagedBatchOutput
 {
     fs::path target_, directory_, staged_;
-public:
+
+  public:
     explicit StagedBatchOutput(const std::string &destination)
         : target_(fs::absolute(destination).lexically_normal())
     {
@@ -259,8 +280,8 @@ public:
         for (unsigned attempt = 0; attempt < 32; ++attempt)
         {
             const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
-            auto candidate = target_.parent_path() / (".progvoraz-batch-" +
-                std::to_string(nonce) + "-" + std::to_string(attempt));
+            auto candidate = target_.parent_path() / (".progvoraz-batch-" + std::to_string(nonce) +
+                                                      "-" + std::to_string(attempt));
             std::error_code error;
             if (fs::create_directory(candidate, error))
             {
@@ -272,15 +293,28 @@ public:
         }
         if (directory_.empty())
             throw std::runtime_error("No se pudo crear temporal CSV unico");
-        try { staged_ = directory_ / "content"; }
-        catch (...) { cleanup(); throw; }
+        try
+        {
+            staged_ = directory_ / "content";
+        }
+        catch (...)
+        {
+            cleanup();
+            throw;
+        }
     }
 
     StagedBatchOutput(const StagedBatchOutput &) = delete;
     StagedBatchOutput &operator=(const StagedBatchOutput &) = delete;
-    ~StagedBatchOutput() { cleanup(); }
+    ~StagedBatchOutput()
+    {
+        cleanup();
+    }
 
-    const fs::path &path() const { return staged_; }
+    const fs::path &path() const
+    {
+        return staged_;
+    }
 
     void publish()
     {
@@ -288,14 +322,14 @@ public:
 #ifdef _WIN32
         if (!MoveFileExW(staged_.c_str(), target_.c_str(),
                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            throw std::system_error(static_cast<int>(GetLastError()),
-                std::system_category(), "No se pudo publicar CSV");
+            throw std::system_error(static_cast<int>(GetLastError()), std::system_category(),
+                                    "No se pudo publicar CSV");
 #else
         fs::rename(staged_, target_);
 #endif
     }
 
-private:
+  private:
     void validate_target() const
     {
         std::error_code error;
@@ -315,7 +349,7 @@ private:
         }
     }
 };
-}
+} // namespace
 
 void batch_process_files(const std::optional<std::string> &input,
                          const std::optional<std::string> &outputPath,
@@ -326,41 +360,53 @@ void batch_process_files(const std::optional<std::string> &input,
     std::unique_ptr<StagedBatchOutput> staged;
     std::unique_ptr<std::ifstream> in;
     std::unique_ptr<std::ofstream> out, log;
-    auto sameBatchFile=[](const std::string &a,const std::string &b) {
+    auto sameBatchFile = [](const std::string &a, const std::string &b)
+    {
         std::error_code error;
-        auto left=fs::absolute(a,error).lexically_normal();
-        if(error) return false;
-        auto right=fs::absolute(b,error).lexically_normal();
-        if(error) return false;
-        if(left==right) return true;
-        return fs::equivalent(a,b,error);
+        auto left = fs::absolute(a, error).lexically_normal();
+        if (error)
+            return false;
+        auto right = fs::absolute(b, error).lexically_normal();
+        if (error)
+            return false;
+        if (left == right)
+            return true;
+        return fs::equivalent(a, b, error);
     };
-    auto touchesProtectedData=[&](const std::optional<std::string> &path) {
-        if(!path) return false;
-        for(const auto &protectedFile: {
-            "stock.txt", "monedas.txt", "historial.txt", "stock.txt.lock"
-        }) if(sameBatchFile(*path, protectedFile)) return true;
+    auto touchesProtectedData = [&](const std::optional<std::string> &path)
+    {
+        if (!path)
+            return false;
+        for (const auto &protectedFile :
+             {"stock.txt", "monedas.txt", "historial.txt", "stock.txt.lock"})
+            if (sameBatchFile(*path, protectedFile))
+                return true;
         return false;
     };
-    if(touchesProtectedData(outputPath) ||
-       touchesProtectedData(logPath) ||
-       (input && outputPath && sameBatchFile(*input,*outputPath)) ||
-       (input && logPath && sameBatchFile(*input,*logPath)) ||
-       (outputPath && logPath && sameBatchFile(*outputPath,*logPath)))
+    if (touchesProtectedData(outputPath) || touchesProtectedData(logPath) ||
+        (input && outputPath && sameBatchFile(*input, *outputPath)) ||
+        (input && logPath && sameBatchFile(*input, *logPath)) ||
+        (outputPath && logPath && sameBatchFile(*outputPath, *logPath)))
         throw std::invalid_argument(
             "Entrada, salida o registro CSV usan una ruta protegida o compartida.");
-    if (input) {
+    if (input)
+    {
         in = std::make_unique<std::ifstream>(*input, std::ios::binary);
-        if (!*in) throw std::runtime_error("No se pudo leer " + *input);
+        if (!*in)
+            throw std::runtime_error("No se pudo leer " + *input);
     }
     // Open the optional log before truncating a caller-owned output file.
     // A bad log path must not destroy an existing successful CSV export.
-    if (auto path = logPath) {
+    if (auto path = logPath)
+    {
         log = std::make_unique<std::ofstream>(*path, std::ios::app);
-        if (!*log) throw std::runtime_error("No se pudo escribir log");
+        if (!*log)
+            throw std::runtime_error("No se pudo escribir log");
     }
-    if (auto path = outputPath) {
-        if (input) {
+    if (auto path = outputPath)
+    {
+        if (input)
+        {
             std::error_code error;
             if (fs::equivalent(*input, *path, error))
                 throw std::invalid_argument(
@@ -368,12 +414,13 @@ void batch_process_files(const std::optional<std::string> &input,
         }
         staged = std::make_unique<StagedBatchOutput>(*path);
         out = std::make_unique<std::ofstream>(staged->path());
-        if (!*out) throw std::runtime_error("No se pudo escribir " + *path);
+        if (!*out)
+            throw std::runtime_error("No se pudo escribir " + *path);
     }
     BinaryBatchInput binary_input(!in);
-    process_batch(in ? static_cast<std::istream&>(*in) : std::cin,
-                  out ? static_cast<std::ostream&>(*out) : std::cout, log.get(),
-                  english, denoms, stocks, operations);
+    process_batch(in ? static_cast<std::istream &>(*in) : std::cin,
+                  out ? static_cast<std::ostream &>(*out) : std::cout, log.get(), english, denoms,
+                  stocks, operations);
     // Explicit close observes errors that the stream destructor cannot report.
     if (out)
     {
@@ -391,8 +438,7 @@ void batch_process_files(const std::optional<std::string> &input,
     {
         // Recheck identity just before publication. Atomic rename also
         // cannot truncate the inode behind a newly introduced hardlink.
-        if (touchesProtectedData(outputPath) ||
-            (input && sameBatchFile(*input, *outputPath)) ||
+        if (touchesProtectedData(outputPath) || (input && sameBatchFile(*input, *outputPath)) ||
             (logPath && sameBatchFile(*logPath, *outputPath)))
             throw std::invalid_argument("Destino CSV cambio durante el procesamiento");
         staged->publish();

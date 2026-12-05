@@ -21,14 +21,17 @@ static int preview_digits(const char *text)
 static int preview_count(const char *text, size_t *value)
 {
     size_t number = 0;
-    if (!preview_digits(text)) return 0;
+    if (!preview_digits(text))
+        return 0;
     for (; *text; ++text)
     {
         size_t digit = (size_t)(*text - '0');
-        if (number > (SIZE_MAX - digit) / 10) return 0;
+        if (number > (SIZE_MAX - digit) / 10)
+            return 0;
         number = number * 10 + digit;
     }
-    if (number == SIZE_MAX) return 0;
+    if (number == SIZE_MAX)
+        return 0;
     *value = number;
     return 1;
 }
@@ -36,7 +39,8 @@ static int preview_count(const char *text, size_t *value)
 static int preview_currency_key(const char *text)
 {
     return text && *text &&
-        strspn(text, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == strlen(text);
+           strspn(text, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") ==
+               strlen(text);
 }
 
 static int run_change_preview(int argc, char **argv)
@@ -52,8 +56,8 @@ static int run_change_preview(int argc, char **argv)
     int limited = 0, exact = 0, solved = 0, ok = 0;
 
     /* --preview-change CURRENCY AMOUNT limited|unlimited MIN MAX|unbounded */
-    if (argc != 7 || !preview_currency_key(argv[2]) ||
-        !preview_digits(argv[3]) || !preview_count(argv[5], &minimum) ||
+    if (argc != 7 || !preview_currency_key(argv[2]) || !preview_digits(argv[3]) ||
+        !preview_count(argv[5], &minimum) ||
         (strcmp(argv[6], "unbounded") != 0 && !preview_count(argv[6], &maximum)) ||
         minimum > maximum)
         goto cleanup;
@@ -61,31 +65,30 @@ static int run_change_preview(int argc, char **argv)
     if (!limited && strcmp(argv[4], "unlimited") != 0)
         goto cleanup;
 
-    if (!bigint_init(&amount, argv[3]) ||
-        !cargar_denominaciones_moneda(argv[2], &denom) ||
-        !cargar_stock_moneda(argv[2], &stock) ||
-        !denom.len || denom.len != stock.len)
+    if (!bigint_init(&amount, argv[3]) || !cargar_denominaciones_moneda(argv[2], &denom) ||
+        !cargar_stock_moneda(argv[2], &stock) || !denom.len || denom.len != stock.len)
         goto cleanup;
     for (size_t i = 0; i < denom.len; ++i)
-        if (!preview_digits(denom.items[i].digits) ||
-            !preview_digits(stock.items[i].digits) ||
+        if (!preview_digits(denom.items[i].digits) || !preview_digits(stock.items[i].digits) ||
             bigint_is_zero(&denom.items[i]) ||
             (i && bigint_compare(&denom.items[i - 1], &denom.items[i]) <= 0))
             goto cleanup;
 
     exact = limited
-        ? calcular_cambio_optimo_stock_con_rango(&amount, &denom, &stock, minimum, maximum, &solution)
-        : calcular_cambio_optimo_con_rango(&amount, &denom, minimum, maximum, &solution);
+                ? calcular_cambio_optimo_stock_con_rango(&amount, &denom, &stock, minimum, maximum,
+                                                         &solution)
+                : calcular_cambio_optimo_con_rango(&amount, &denom, minimum, maximum, &solution);
     solved = exact;
     if (exact)
     {
-        if (!bigint_init(&covered, amount.digits)) goto cleanup;
+        if (!bigint_init(&covered, amount.digits))
+            goto cleanup;
     }
     else
-        solved = limited
-            ? calcular_cambio_cercano_stock_con_rango(&amount, &denom, &stock,
-                                                      minimum, maximum, &covered, &solution)
-            : calcular_cambio_cercano_con_rango(&amount, &denom, minimum, maximum, &covered, &solution);
+        solved = limited ? calcular_cambio_cercano_stock_con_rango(&amount, &denom, &stock, minimum,
+                                                                   maximum, &covered, &solution)
+                         : calcular_cambio_cercano_con_rango(&amount, &denom, minimum, maximum,
+                                                             &covered, &solution);
 
     if (!solved)
     {
@@ -100,19 +103,21 @@ static int run_change_preview(int argc, char **argv)
     if (printf("%s\n%s\n", exact ? "EXACT" : "NEAR", covered.digits) < 0)
         goto cleanup;
     for (size_t i = 0; i < denom.len; ++i)
-        if (printf("%s:%s:%s\n", denom.items[i].digits,
-                    solution.items[i].digits, stock.items[i].digits) < 0)
+        if (printf("%s:%s:%s\n", denom.items[i].digits, solution.items[i].digits,
+                   stock.items[i].digits) < 0)
             goto cleanup;
     ok = 1;
 
 cleanup:
-    if (fflush(stdout) != 0) ok = 0;
+    if (fflush(stdout) != 0)
+        ok = 0;
     bigint_array_free(&solution);
     bigint_array_free(&stock);
     bigint_array_free(&denom);
     bigint_free(&covered);
     bigint_free(&amount);
-    if (!ok) fputs("Invalid change preview or resource failure.\n", stderr);
+    if (!ok)
+        fputs("Invalid change preview or resource failure.\n", stderr);
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 #endif

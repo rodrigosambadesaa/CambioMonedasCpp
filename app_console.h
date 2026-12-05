@@ -7,9 +7,7 @@
 int app_console_run(void);
 
 // Public formatter matching the original C module's interface.
-void app_console_imprimir_resultado(const BigIntArray *denominations,
-                                  const BigIntArray *solution,
-                                  const BigIntArray *stock,
-                                  int withStock);
+void app_console_imprimir_resultado(const BigIntArray *denominations, const BigIntArray *solution,
+                                    const BigIntArray *stock, int withStock);
 
 #endif

@@ -46,7 +46,7 @@ static int texto_valido_entero_no_negativo(const char *text)
 static int bigint_valido(const BigInt *n)
 {
     return n && texto_valido_entero_no_negativo(n->digits) &&
-        (n->digits[0] != '0' || n->digits[1] == '\0');
+           (n->digits[0] != '0' || n->digits[1] == '\0');
 }
 
 static char *normalizar(const char *text)
@@ -346,8 +346,8 @@ static int divisor_uint32(const BigInt *divisor, uint32_t *value)
  * allocations, and the original operands stay alive until both outputs
  * have been prepared, including when quotient/remainder alias the inputs.
  */
-static int dividir_uint32(const BigInt *dividend, uint32_t divisor,
-                          BigInt *quotient, BigInt *remainder)
+static int dividir_uint32(const BigInt *dividend, uint32_t divisor, BigInt *quotient,
+                          BigInt *remainder)
 {
     size_t length = strlen(dividend->digits);
     if (length == SIZE_MAX)
@@ -360,8 +360,7 @@ static int dividir_uint32(const BigInt *dividend, uint32_t divisor,
     uint64_t rest = 0;
     for (size_t i = 0; i < length; ++i)
     {
-        uint64_t current = rest * 10u +
-                           (uint64_t)(dividend->digits[i] - '0');
+        uint64_t current = rest * 10u + (uint64_t)(dividend->digits[i] - '0');
         digits[i] = (char)('0' + current / divisor);
         rest = current % divisor;
     }
@@ -402,8 +401,7 @@ static int dividir_uint32(const BigInt *dividend, uint32_t divisor,
  * division loop already guarantees canonical digits, so repeatedly calling
  * the public validating API would only rescan the same memory.
  */
-static int comparar_digitos(const char *left, size_t left_len,
-                            const char *right, size_t right_len)
+static int comparar_digitos(const char *left, size_t left_len, const char *right, size_t right_len)
 {
     if (left_len != right_len)
         return left_len < right_len ? -1 : 1;
@@ -427,8 +425,7 @@ static size_t normalizar_en_buffer(char *digits, size_t length)
  * proved remainder >= divisor; no unsigned index can underflow, and a
  * final borrow is impossible for canonical decimal operands.
  */
-static size_t restar_en_buffer(char *rest, size_t rest_len,
-                               const char *divisor, size_t divisor_len)
+static size_t restar_en_buffer(char *rest, size_t rest_len, const char *divisor, size_t divisor_len)
 {
     size_t i = rest_len;
     size_t j = divisor_len;
@@ -462,8 +459,7 @@ static size_t restar_en_buffer(char *rest, size_t rest_len,
  * quotient and remainder have been obtained. This permits either output
  * to alias an input, as long as quotient and remainder are distinct.
  */
-static int dividir_decimal(const BigInt *a, const BigInt *b,
-                           BigInt *quotient, BigInt *remainder)
+static int dividir_decimal(const BigInt *a, const BigInt *b, BigInt *quotient, BigInt *remainder)
 {
     const size_t la = strlen(a->digits);
     const size_t lb = strlen(b->digits);
@@ -536,8 +532,8 @@ fail:
  */
 int bigint_divmod(const BigInt *a, const BigInt *b, BigInt *quotient, BigInt *remainder)
 {
-    if (!quotient || !remainder || quotient == remainder ||
-        !bigint_valido(a) || !bigint_valido(b) || bigint_is_zero(b))
+    if (!quotient || !remainder || quotient == remainder || !bigint_valido(a) ||
+        !bigint_valido(b) || bigint_is_zero(b))
         return 0;
 
     uint32_t small_divisor;
