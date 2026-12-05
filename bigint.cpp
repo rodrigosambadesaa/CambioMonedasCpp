@@ -554,7 +554,7 @@ int bigint_array_create(BigIntArray *arr, size_t len)
 
     /* Construct separately so a failed allocation leaves the caller's
        existing array untouched; replace it only when fully initialized. */
-    BigIntArray replacement = {0};
+    BigIntArray replacement = {};
     replacement.items = (BigInt *)calloc(len, sizeof(BigInt));
     if (replacement.items == NULL)
         return 0;
