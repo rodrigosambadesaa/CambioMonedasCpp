@@ -26,6 +26,9 @@ int actualizar_stock_moneda(const char *nombreMoneda, const BigIntArray *stock);
 /* Valida longitudes, denominaciones positivas y orden descendente estricto. */
 int validar_consistencia_moneda(const char *nombreMoneda);
 
+/* Validate loaded arrays: positive descending denominations and canonical stock. */
+int validar_vectores_moneda(const BigIntArray *denom, const BigIntArray *stock);
+
 /* Consumo y ajustes de inventario desde el stock persistido con bloqueo. */
 int consumir_stock_moneda_transaccional(const char *nombreMoneda, const BigIntArray *consumo,
                                         BigIntArray *stock_actualizado);
