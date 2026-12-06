@@ -1,3 +1,4 @@
+#include "coin_range.h"
 #include "monetary_vector.h"
 #ifdef _WIN32
 #include <ctype.h>
@@ -276,47 +277,6 @@ struct OwnedArray
     OwnedArray &operator=(const OwnedArray &) = delete;
 };
 
-bool parse_count(const std::string &text, size_t &result)
-{
-    if (text.empty())
-        return false;
-    size_t number = 0;
-    for (char digit : text)
-    {
-        if (digit < '0' || digit > '9')
-            return false;
-        size_t value = static_cast<size_t>(digit - '0');
-        if (number > ((std::numeric_limits<size_t>::max)() - value) / 10)
-            return false;
-        number = number * 10 + value;
-    }
-    if (number == (std::numeric_limits<size_t>::max)())
-        return false;
-    result = number;
-    return true;
-}
-
-bool parse_range(const std::string &text, size_t &minimum, size_t &maximum)
-{
-    minimum = 0;
-    maximum = (std::numeric_limits<size_t>::max)();
-    if (text.empty())
-        return true;
-    if (text.front() == '=')
-    {
-        if (!parse_count(text.substr(1), minimum))
-            return false;
-        maximum = minimum;
-        return true;
-    }
-    const auto dash = text.find('-');
-    if (dash == std::string::npos)
-        return parse_count(text, maximum);
-
-    return parse_count(text.substr(0, dash), minimum) &&
-           parse_count(text.substr(dash + 1), maximum) && minimum <= maximum;
-}
-
 void add_result(const std::string &line, int &max_chars)
 {
     SendMessageA(g_listResultado, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line.c_str()));
@@ -359,7 +319,7 @@ static int calcular_y_mostrar_cambio(void)
 
     const std::string range = read_edit(g_editRange);
     if ((GetWindowTextLengthA(g_editRange) > 0 && range.empty()) ||
-        !parse_range(range, minimum, maximum))
+        !coin_range_parse_n(range.data(), range.size(), 1, 1, &minimum, &maximum))
     {
         mostrar_error("Cambio", "Rango invalido. Usa max, min-max o =exacto.");
         return 0;
