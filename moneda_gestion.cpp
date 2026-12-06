@@ -8,6 +8,7 @@
 #include <unistd.h>
 #endif
 #include "moneda_gestion.h"
+#include "stock_text_reader.h"
 #include <algorithm>
 #include <chrono>
 #include <ctime>
@@ -26,60 +27,10 @@
 #include <sys/file.h>
 #endif
 
-#define MAX_TOKEN 256
-#define MAX_DENOMINACIONES 64
-#define MAX_LINEA_STOCK 256
-#define MAX_LINEAS_STOCK 512
-
-static int es_texto_bigint_valido(const char *texto)
-{
-    size_t i;
-
-    if (texto == NULL || *texto == '\0')
-        return 0;
-
-    for (i = 0; texto[i] != '\0'; i++)
-    {
-        if (texto[i] < '0' || texto[i] > '9')
-            return 0;
-    }
-
-    return 1;
-}
-
-static char *duplicar_cadena(const char *texto)
-{
-    size_t len;
-    char *copia;
-
-    if (texto == NULL)
-        return NULL;
-
-    len = strlen(texto) + 1;
-    copia = (char *)malloc(len);
-    if (copia == NULL)
-        return NULL;
-
-    memcpy(copia, texto, len);
-    return copia;
-}
-
-static void recortar_fin_linea(char *texto)
-{
-    if (texto == NULL)
-        return;
-
-    texto[strcspn(texto, "\r\n")] = '\0';
-}
-
 static int cargar_datos_moneda(const char *archivo, const char *nombreMoneda,
                                int convertirMenosUnoACero, BigIntArray *resultado)
 {
     FILE *fp;
-    char token[MAX_TOKEN];
-    char valores[MAX_DENOMINACIONES][MAX_TOKEN];
-    size_t cantidad = 0;
-    int enSeccion = 0;
 
     // The public loaders accept no null pointers and preserve the caller's
     // previous array on failure. Retry transient Windows ledger replacement.
@@ -99,58 +50,9 @@ static int cargar_datos_moneda(const char *archivo, const char *nombreMoneda,
     if (fp == NULL)
         return 0;
 
-    while (fscanf(fp, "%255s", token) == 1)
-    {
-        if (!enSeccion)
-        {
-            if (strcmp(token, nombreMoneda) == 0)
-                enSeccion = 1;
-            continue;
-        }
-
-        if (convertirMenosUnoACero && strcmp(token, "-1") == 0)
-            strcpy(token, "0");
-
-        if (!es_texto_bigint_valido(token))
-            break;
-
-        if (cantidad >= MAX_DENOMINACIONES)
-            break;
-
-        strcpy(valores[cantidad], token);
-        cantidad++;
-    }
-
-    const int read_failed = ferror(fp);
+    int ok = stock_read_currency(fp, nombreMoneda, convertirMenosUnoACero, resultado);
     fclose(fp);
-
-    if (read_failed || !enSeccion || cantidad == 0)
-        return 0;
-
-    BigIntArray replacement = {0};
-    if (!bigint_array_create(&replacement, cantidad))
-        return 0;
-
-    for (size_t i = 0; i < cantidad; i++)
-    {
-        BigInt tmp = {0};
-        if (!bigint_init(&tmp, valores[i]))
-        {
-            bigint_array_free(&replacement);
-            return 0;
-        }
-        if (!bigint_array_set(&replacement, i, &tmp))
-        {
-            bigint_free(&tmp);
-            bigint_array_free(&replacement);
-            return 0;
-        }
-        bigint_free(&tmp);
-    }
-
-    bigint_array_free(resultado);
-    *resultado = replacement;
-    return 1;
+    return ok;
 }
 
 int cargar_denominaciones_moneda(const char *nombreMoneda, BigIntArray *resultado)
@@ -324,7 +226,7 @@ int transaction(const char *name, const Update &transform, BigIntArray *result)
         {
             if (!line.empty() && line.back() == '\r')
                 line.pop_back();
-            if (line.size() > 4096 || lines.size() > 10000)
+            if (line.size() > STOCK_TEXT_MAX || lines.size() > 10000)
                 return 0;
             lines.push_back(line);
         }
@@ -350,7 +252,9 @@ int transaction(const char *name, const Update &transform, BigIntArray *result)
             return 0;
         std::vector<std::string> after;
         if (!transform(before, &after) || after.size() != expected ||
-            !std::all_of(after.begin(), after.end(), digits_only))
+            !std::all_of(after.begin(), after.end(), [](const std::string &value) {
+                return value.size() <= STOCK_TEXT_MAX && digits_only(value);
+            }))
             return 0;
         BigIntArray staged{};
         if (result)
@@ -629,7 +533,7 @@ int restaurar_snapshot_stock_transaccional(const char *snapshot)
         {
             if (!line.empty() && line.back() == '\r')
                 line.pop_back();
-            if (line.size() > 4096 || lines.size() >= 10000)
+            if (line.size() > STOCK_TEXT_MAX || lines.size() >= 10000)
                 return 0;
             lines.push_back(line);
         }
@@ -669,7 +573,7 @@ int restaurar_snapshot_stock_transaccional(const char *snapshot)
         {
             if (!line.empty() && line.back() == '\r')
                 line.pop_back();
-            if (line.size() > 4096 || dlines.size() >= 10000)
+            if (line.size() > STOCK_TEXT_MAX || dlines.size() >= 10000)
                 return 0;
             dlines.push_back(line);
         }

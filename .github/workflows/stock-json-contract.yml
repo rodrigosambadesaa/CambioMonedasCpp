@@ -37,3 +37,11 @@ jobs:
       - name: Validate deterministic conversion (Windows)
         if: runner.os == 'Windows'
         run: python tests/test_exchange_stub.py .\\progvoraz.exe
+      - name: Compile native precision test
+        run: g++ -std=c++20 -I. tests/test_stock_precision.cpp moneda_gestion.cpp bigint.cpp vector_dinamico.cpp -o stock-precision-helper
+      - name: Validate stock precision (Unix)
+        if: runner.os != 'Windows'
+        run: python tests/test_stock_precision.py ./progvoraz --native-helper ./stock-precision-helper
+      - name: Validate stock precision (Windows)
+        if: runner.os == 'Windows'
+        run: python tests/test_stock_precision.py .\progvoraz.exe --native-helper .\stock-precision-helper.exe
