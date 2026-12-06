@@ -1,25 +1,21 @@
 #include "logger.h"
+#include "logger_escape.h"
 
 #include <ostream>
 #include <stdexcept>
 
+static int logger_string_sink(void *context, const char *bytes, size_t length)
+{
+    static_cast<std::string *>(context)->append(bytes, length);
+    return 1;
+}
+
 std::string logger_sanitize(const std::string &message)
 {
     // Build a complete escaped record before touching the caller's stream.
-    // Embedded NUL bytes are counted by std::string, not as C-string terminators.
     std::string sanitized;
     sanitized.reserve(message.size());
-    for (unsigned char c : message)
-    {
-        if (c == '\n')
-            sanitized += "\\n";
-        else if (c == '\r')
-            sanitized += "\\r";
-        else if (c < 32 || c == 127)
-            sanitized += '?';
-        else
-            sanitized += static_cast<char>(c);
-    }
+    logger_escape_record(message.data(), message.size(), logger_string_sink, &sanitized);
     return sanitized;
 }
 

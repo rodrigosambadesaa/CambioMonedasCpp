@@ -4,6 +4,13 @@
 #include <string.h>
 #include "vector_dinamico.h"
 
+/* Keep the implementation identical in C and C++ with native pointer casts. */
+#ifdef __cplusplus
+#define VECTOR_CAST(type, value) static_cast<type>(value)
+#else
+#define VECTOR_CAST(type, value) ((type)(value))
+#endif
+
 struct STVECTOR
 {
     void *datos;
@@ -21,7 +28,7 @@ void crear_bytes(vectorP *v1, unsigned long tam1, size_t tam_elemento)
         return;
     if (tam_elemento == 0 || (uintmax_t)tam1 > SIZE_MAX / tam_elemento)
         return;
-    nuevo = static_cast<vectorP>(calloc(1, sizeof(*nuevo)));
+    nuevo = VECTOR_CAST(vectorP, calloc(1, sizeof(*nuevo)));
     if (nuevo == NULL)
         return;
     nuevo->tam_elemento = tam_elemento;
@@ -73,7 +80,7 @@ int reservar_bytes(vectorP v1, unsigned long capacidad)
     nuevo = realloc(v1->datos, (size_t)capacidad * v1->tam_elemento);
     if (nuevo == NULL)
         return 0;
-    memset(static_cast<unsigned char *>(nuevo) + anterior, 0,
+    memset(VECTOR_CAST(unsigned char *, nuevo) + anterior, 0,
            ((size_t)capacidad - (size_t)v1->capacidad) * v1->tam_elemento);
     v1->datos = nuevo;
     v1->capacidad = capacidad;
@@ -104,7 +111,7 @@ int redimensionar_bytes(vectorP v1, unsigned long nuevo_tam)
     {
         unsigned long inicio = nuevo_tam < v1->tam ? nuevo_tam : v1->tam;
         unsigned long fin = nuevo_tam > v1->tam ? nuevo_tam : v1->tam;
-        memset(static_cast<unsigned char *>(v1->datos) + (size_t)inicio * v1->tam_elemento, 0,
+        memset(VECTOR_CAST(unsigned char *, v1->datos) + (size_t)inicio * v1->tam_elemento, 0,
                (size_t)(fin - inicio) * v1->tam_elemento);
     }
     v1->tam = nuevo_tam;
@@ -128,7 +135,7 @@ int agregar_bytes(vectorP v1, const void *elemento)
         free(copia);
         return 0;
     }
-    memcpy(static_cast<unsigned char *>(v1->datos) + (size_t)anterior * v1->tam_elemento, copia,
+    memcpy(VECTOR_CAST(unsigned char *, v1->datos) + (size_t)anterior * v1->tam_elemento, copia,
            v1->tam_elemento);
     free(copia);
     return 1;
@@ -154,14 +161,14 @@ void asignar(vectorP v1, unsigned long posicion, TELEMENTO valor)
 {
     if (v1 == NULL || posicion >= v1->tam || v1->tam_elemento != sizeof(TELEMENTO))
         return;
-    (static_cast<TELEMENTO *>(v1->datos))[posicion] = valor;
+    VECTOR_CAST(TELEMENTO *, v1->datos)[posicion] = valor;
 }
 
 TELEMENTO recuperar(vectorP v1, unsigned long posicion)
 {
     if (v1 == NULL || posicion >= v1->tam || v1->tam_elemento != sizeof(TELEMENTO))
         return 0;
-    return (static_cast<TELEMENTO *>(v1->datos))[posicion];
+    return VECTOR_CAST(TELEMENTO *, v1->datos)[posicion];
 }
 
 void liberar(vectorP *v1)
@@ -177,3 +184,5 @@ unsigned long tamano(vectorP *v1)
 {
     return (v1 == NULL || *v1 == NULL) ? 0 : (*v1)->tam;
 }
+
+#undef VECTOR_CAST
