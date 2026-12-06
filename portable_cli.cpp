@@ -461,6 +461,8 @@ int run_portable_cli(int argc, char **argv)
         if (has(args, "--history"))
         {
             std::size_t limit = 100;
+            if (has(args, "--tail") && !flag_value(args, "--tail"))
+                throw std::invalid_argument("Limite de historial permitido: 1-1000");
             if (auto value = flag_value(args, "--tail"))
             {
                 if (!nonnegative_size(*value, limit) || limit < 1 || limit > 1000)
@@ -471,6 +473,8 @@ int run_portable_cli(int argc, char **argv)
             std::string line;
             while (std::getline(history, line))
             {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
                 recent.push_back(line);
                 if (recent.size() > limit)
                     recent.pop_front();
@@ -539,6 +543,13 @@ int run_portable_cli(int argc, char **argv)
             std::string key = currency(args[pos + 1]);
             if (!valid(key, denoms, stocks))
                 throw std::invalid_argument("Moneda desconocida o inconsistente");
+            for (size_t index : {pos + 2, pos + 3})
+            {
+                const auto &list = args[index];
+                if (list.empty() || list.back() == ',' ||
+                    list.find_first_not_of("0123456789,") != std::string::npos)
+                    throw std::invalid_argument("Cantidades de monedas invalidas");
+            }
             auto incoming = split(args[pos + 2], ',');
             auto outgoing = split(args[pos + 3], ',');
             const auto &values = denoms.at(key);
@@ -550,6 +561,8 @@ int run_portable_cli(int argc, char **argv)
             std::string in_value = "0", out_value = "0";
             for (size_t i = 0; i < values.size(); ++i)
             {
+                incoming[i] = decimal_add("0", incoming[i]);
+                outgoing[i] = decimal_add("0", outgoing[i]);
                 in_value = decimal_add(in_value, decimal_multiply(values[i], incoming[i]));
                 out_value = decimal_add(out_value, decimal_multiply(values[i], outgoing[i]));
             }

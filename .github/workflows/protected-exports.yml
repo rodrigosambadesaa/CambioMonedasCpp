@@ -23,3 +23,8 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1
         run: python3 tests/test_protected_exports.py /tmp/progvoraz-export-safe
+      - name: Verify inventory CLI contract
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: python3 tests/test_inventory_cli.py /tmp/progvoraz-export-safe
