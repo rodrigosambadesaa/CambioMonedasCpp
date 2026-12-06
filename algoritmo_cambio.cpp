@@ -1,5 +1,6 @@
 #include "algoritmo_cambio.h"
 #include "change_small.h"
+#include "change_dp.h"
 #include <algorithm>
 #include <limits>
 #include <string>
@@ -48,37 +49,12 @@ bool read_values(const BigIntArray *a, std::size_t amount, std::vector<std::size
 bool solve_unlimited(std::size_t amount, const std::vector<std::size_t> &values,
                      std::size_t min_coins, std::size_t max_coins, std::vector<std::size_t> *counts)
 {
-    max_coins = std::min(max_coins, amount + 1);
-    if (min_coins > max_coins)
-        return false;
-    std::vector<std::size_t> best(amount + 1, kInf), prev(amount + 1),
-        coin(amount + 1, values.size());
-    best[0] = 0;
-    for (std::size_t sum = 1; sum <= amount; ++sum)
-    {
-        for (std::size_t i = 0; i < values.size(); ++i)
-        {
-            std::size_t v = values[i];
-            if (!v || v > sum || best[sum - v] == kInf)
-                continue;
-            if (best[sum - v] + 1 < best[sum])
-            {
-                best[sum] = best[sum - v] + 1;
-                prev[sum] = sum - v;
-                coin[sum] = i;
-            }
-        }
-    }
-    if (best[amount] == kInf || best[amount] < min_coins || best[amount] > max_coins)
-        return false;
+    std::size_t covered = 0;
     counts->assign(values.size(), 0);
-    for (std::size_t sum = amount; sum; sum = prev[sum])
-    {
-        if (coin[sum] >= values.size() || prev[sum] >= sum)
-            return false;
-        ++(*counts)[coin[sum]];
-    }
-    return true;
+    if (change_dp_minimum(amount, values.data(), nullptr, values.size(), max_coins, 0,
+                          &covered, counts->data()) != 1)
+        return false;
+    return std::accumulate(counts->begin(), counts->end(), std::size_t(0)) >= min_coins;
 }
 
 bool solve_limited(std::size_t amount, const std::vector<std::size_t> &values,
@@ -88,6 +64,15 @@ bool solve_limited(std::size_t amount, const std::vector<std::size_t> &values,
     max_coins = std::min(max_coins, amount + 1);
     if (values.size() != stock.size() || min_coins > max_coins)
         return false;
+    std::size_t covered = 0;
+    counts->assign(values.size(), 0);
+    int status = change_dp_minimum(amount, values.data(), stock.data(), values.size(), max_coins,
+                                   0, &covered, counts->data());
+    if (status >= 0)
+        return status == 1 &&
+               std::accumulate(counts->begin(), counts->end(), std::size_t(0)) >= min_coins;
+
+    // Retain the sparse immutable-plan fallback if the compact table is too large.
     struct Node
     {
         std::shared_ptr<const Node> prev;
@@ -968,6 +953,13 @@ int solve(const BigInt *amount, const BigIntArray *denom, const BigIntArray *sto
         }
         return 0;
     }
+    if (min_coins == 0)
+    {
+        int status = change_dp_plan(amount, denom, stock, kMaxAmount, max_coins, 0, nullptr,
+                                    result);
+        if (status >= 0)
+            return status;
+    }
     std::vector<std::size_t> values;
     if (!read_values(denom, requested, &values))
         return 0;
@@ -1167,6 +1159,9 @@ int solve_nearest_large_two_stock(const BigInt *amount, const BigIntArray *denom
 int solve_near_single_pass(const BigInt *amount, const BigIntArray *denom, const BigIntArray *stock,
                            std::size_t max_coins, BigInt *covered, BigIntArray *result)
 {
+    int status = change_dp_plan(amount, denom, stock, kMaxAmount, max_coins, 1, covered, result);
+    if (status >= 0)
+        return status;
     std::size_t requested = 0;
     if (!amount || !denom || !result || !covered || !to_size(amount, kMaxAmount, &requested) ||
         requested == 0)
