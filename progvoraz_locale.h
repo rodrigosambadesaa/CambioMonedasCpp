@@ -14,6 +14,7 @@ ProgVorazLang progvoraz_locale_get(void);
 int progvoraz_lang_is_english(void);
 const char *progvoraz_lang_code(void);
 const char *progvoraz_tr(const char *es, const char *en);
+/* Unknown keys borrow a thread-local buffer until the next call in that thread. */
 const char *progvoraz_map_currency_key(const char *input);
 
 int progvoraz_cmd_is_exit(const char *text);
