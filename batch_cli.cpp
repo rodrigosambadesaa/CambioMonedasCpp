@@ -1,3 +1,4 @@
+#include "coin_range.h"
 #include "batch_cli.h"
 #include "csv_io.h"
 #include "logger.h"
@@ -110,31 +111,11 @@ struct CoinRange
 
 bool parse_coin_range(const std::string &text, CoinRange &range)
 {
-    if (text.empty())
-        return true;
-    const bool exact = text.front() == '=';
-    const size_t dash = text.find('-');
-    size_t lower = 0, upper = 0;
-    if (exact)
-    {
-        if (dash != std::string::npos || !nonnegative_size(text.substr(1), lower))
-            return false;
-        range.minimum = range.maximum = lower;
-    }
-    else if (dash == std::string::npos)
-    {
-        if (!nonnegative_size(text, upper))
-            return false;
-        range.maximum = upper;
-    }
-    else
-    {
-        if (!nonnegative_size(text.substr(0, dash), lower) ||
-            !nonnegative_size(text.substr(dash + 1), upper) || lower > upper)
-            return false;
-        range.minimum = lower;
-        range.maximum = upper;
-    }
+    size_t minimum, maximum;
+    if (!coin_range_parse_n(text.data(), text.size(), 1, 0, &minimum, &maximum))
+        return false;
+    range.minimum = minimum;
+    range.maximum = maximum == SIZE_MAX ? std::nullopt : std::optional<size_t>(maximum);
     return true;
 }
 

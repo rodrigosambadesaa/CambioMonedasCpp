@@ -1,3 +1,4 @@
+#include "coin_range.h"
 #include "monetary_vector.h"
 #ifndef _WIN32
 
@@ -176,47 +177,6 @@ struct CoinRange
     size_t minimum = 0;
     size_t maximum = std::numeric_limits<size_t>::max();
 };
-
-bool parse_count(const std::string &text, size_t &result)
-{
-    if (text.empty())
-        return false;
-    size_t value = 0;
-    for (char digit : text)
-    {
-        if (digit < '0' || digit > '9')
-            return false;
-        const size_t n = static_cast<size_t>(digit - '0');
-        if (value > (std::numeric_limits<size_t>::max() - n) / 10)
-            return false;
-        value = value * 10 + n;
-    }
-    if (value == std::numeric_limits<size_t>::max())
-        return false;
-    result = value;
-    return true;
-}
-
-bool parse_range(const std::string &text, CoinRange &result)
-{
-    result = {};
-    if (text.empty())
-        return true;
-    if (text.front() == '=')
-    {
-        if (!parse_count(text.substr(1), result.minimum))
-            return false;
-        result.maximum = result.minimum;
-        return true;
-    }
-
-    const auto dash = text.find('-');
-    if (dash == std::string::npos)
-        return parse_count(text, result.maximum);
-
-    return parse_count(text.substr(0, dash), result.minimum) &&
-           parse_count(text.substr(dash + 1), result.maximum) && result.minimum <= result.maximum;
-}
 
 const char *tr(const char *es, const char *en)
 {
@@ -501,7 +461,7 @@ bool calculate_change(const char *name, const BigIntArray &denom, BigIntArray &s
         if (!read_text(tr("Rango (max, min-max, =exacto): ", "Range (max, min-max, =exact): "),
                        input))
             return false;
-        if (!parse_range(input, range))
+        if (!coin_range_parse_n(input.data(), input.size(), 1, 1, &range.minimum, &range.maximum))
         {
             printf("%s\n", tr("Rango invalido.", "Invalid range."));
             return true;

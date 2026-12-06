@@ -1,3 +1,5 @@
+#include "coin_range.h"
+#include "console_text.h"
 #include "app_console.h"
 #include "progvoraz_locale.h"
 #include "portable_cli.h"
@@ -53,86 +55,6 @@ static int leer_linea(char *buffer, size_t tam)
 
     buffer[strcspn(buffer, "\r\n")] = '\0';
     return 1;
-}
-
-static void a_minusculas(char *texto)
-{
-    size_t i;
-
-    if (texto == NULL)
-        return;
-
-    for (i = 0; texto[i] != '\0'; i++)
-        texto[i] = (char)tolower((unsigned char)texto[i]);
-}
-
-/*
- * Normaliza texto de clave para comparacion con archivos:
- * - pasa a minusculas
- * - elimina acentos comunes (UTF-8 y Latin-1/CP1252)
- */
-static void normalizar_clave(const char *origen, char *destino, size_t tamDestino)
-{
-    size_t i = 0;
-    size_t j = 0;
-
-    if (destino == NULL || tamDestino == 0)
-        return;
-
-    destino[0] = '\0';
-    if (origen == NULL)
-        return;
-
-    while (origen[i] != '\0' && j + 1 < tamDestino)
-    {
-        unsigned char c = (unsigned char)origen[i];
-
-        if (c == 0xC3 && origen[i + 1] != '\0')
-        {
-            unsigned char s = (unsigned char)origen[i + 1];
-            char reemplazo = '\0';
-
-            if (s == 0xA1 || s == 0x81)
-                reemplazo = 'a';
-            else if (s == 0xA9 || s == 0x89)
-                reemplazo = 'e';
-            else if (s == 0xAD || s == 0x8D)
-                reemplazo = 'i';
-            else if (s == 0xB3 || s == 0x93)
-                reemplazo = 'o';
-            else if (s == 0xBA || s == 0x9A || s == 0xBC || s == 0x9C)
-                reemplazo = 'u';
-            else if (s == 0xB1 || s == 0x91)
-                reemplazo = 'n';
-
-            if (reemplazo != '\0')
-            {
-                destino[j++] = reemplazo;
-                i += 2;
-                continue;
-            }
-        }
-
-        if (c == 0xE1 || c == 0xC1 || c == 0xA0)
-            destino[j++] = 'a';
-        else if (c == 0xE9 || c == 0xC9 || c == 0x82 || c == 0x90)
-            destino[j++] = 'e';
-        else if (c == 0xED || c == 0xCD || c == 0xA1 || c == 0xD6)
-            destino[j++] = 'i';
-        else if (c == 0xF3 || c == 0xD3 || c == 0xA2 || c == 0xE0)
-            destino[j++] = 'o';
-        else if (c == 0xFA || c == 0xDA || c == 0xFC || c == 0xDC || c == 0xA3 || c == 0x81 ||
-                 c == 0x9A)
-            destino[j++] = 'u';
-        else if (c == 0xF1 || c == 0xD1 || c == 0xA4 || c == 0xA5)
-            destino[j++] = 'n';
-        else
-            destino[j++] = (char)tolower(c);
-
-        i++;
-    }
-
-    destino[j] = '\0';
 }
 
 /*
@@ -719,58 +641,6 @@ static void imprimir_stock_administrador(const BigIntArray *monedas, const BigIn
     return 1;
 }
 
-// The C reference accepts an upper bound (N), exact count (=N),
-// or an inclusive range (N-M) in the traditional coin-change submenu.
-static bool parse_restriccion(const std::string &raw, size_t *minimum, size_t *maximum)
-{
-    if (!minimum || !maximum)
-        return false;
-    std::string text;
-    for (unsigned char c : raw)
-        if (!isspace(c))
-            text.push_back(static_cast<char>(c));
-    if (text.empty())
-        return false;
-    auto parse = [](const std::string &value, size_t *target)
-    {
-        if (value.empty())
-            return false;
-        for (unsigned char c : value)
-            if (!isdigit(c))
-                return false;
-        try
-        {
-            size_t used = 0;
-            unsigned long long n = std::stoull(value, &used);
-            if (used != value.size() || n > std::numeric_limits<size_t>::max())
-                return false;
-            *target = static_cast<size_t>(n);
-            return true;
-        }
-        catch (...)
-        {
-            return false;
-        }
-    };
-    if (text[0] == '=')
-    {
-        if (!parse(text.substr(1), minimum))
-            return false;
-        *maximum = *minimum;
-        return true;
-    }
-    size_t separator = text.find('-');
-    if (separator != std::string::npos)
-    {
-        if (!parse(text.substr(0, separator), minimum) ||
-            !parse(text.substr(separator + 1), maximum))
-            return false;
-        return *minimum <= *maximum;
-    }
-    *minimum = 0;
-    return parse(text, maximum);
-}
-
 static bool aceptar_sugerencia(void)
 {
     char reply[32];
@@ -790,9 +660,10 @@ static int flujo_cambio_avanzado(const char *clave, const BigIntArray *denominac
     {
         char range[128];
         printf("Restriccion de monedas (N, =N, N-M): ");
-        if (!leer_linea(range, sizeof(range)))
+        int estado = coin_range_read_line(stdin, range, sizeof(range));
+        if (estado == 0)
             return 0;
-        if (!parse_restriccion(range, &minimum, &maximum))
+        if (estado < 0 || !coin_range_parse(range, 0, 1, &minimum, &maximum))
         {
             printf("Restriccion invalida.\n");
             return 1;
