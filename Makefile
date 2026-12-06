@@ -93,6 +93,10 @@ test: $(TARGET)
 	./$(TARGET) --export-report tests/report_out.txt
 	./$(TARGET) --convert EUR USD 100 | grep 'Destino=109'
 	./$(TARGET) --summary euro | grep 'Piezas='
+	./$(TARGET) --summary euros | grep 'Moneda=euro '
+	./$(TARGET) --summary 'dólares' | grep 'Moneda=dolar '
+	./$(TARGET) --summary 'Japanese yen' | grep 'Moneda=yen '
+	./$(TARGET) --summary 'British pound' | grep 'Moneda=libra '
 	./$(TARGET) --history
 
 clean:

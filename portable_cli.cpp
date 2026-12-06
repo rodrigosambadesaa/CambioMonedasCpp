@@ -12,6 +12,7 @@
 #include <limits>
 
 #include "portable_cli.h"
+#include "progvoraz_locale.h"
 #include "server_http.h"
 #include "batch_cli.h"
 #include "json_io.h"
@@ -70,27 +71,16 @@ std::string lowercase(std::string s)
 
 std::string currency(std::string name)
 {
+    // Preserve long/custom keys and embedded NUL rejection by the existing
+    // lookup path; the native alias API has a bounded borrowed key buffer.
+    if (name.size() < 64 && name.find('\0') == std::string::npos)
+    {
+        const char *mapped = progvoraz_map_currency_key(name.c_str());
+        return mapped ? std::string(mapped) : std::string();
+    }
     name = lowercase(name);
     std::replace(name.begin(), name.end(), '-', '_');
     std::replace(name.begin(), name.end(), ' ', '_');
-    if (name == "eur" || name == "euros")
-        return "euro";
-    if (name == "usd" || name == "dollar" || name == "dolares")
-        return "dolar";
-    if (name == "jpy" || name == "yenes")
-        return "yen";
-    if (name == "gbp" || name == "libras")
-        return "libra";
-    if (name == "chf")
-        return "franco_suizo";
-    if (name == "cad")
-        return "dolar_canadiense";
-    if (name == "aud")
-        return "dolar_australiano";
-    if (name == "cny" || name == "rmb")
-        return "yuan_chino";
-    if (name == "mxn")
-        return "peso_mexicano";
     return name;
 }
 
