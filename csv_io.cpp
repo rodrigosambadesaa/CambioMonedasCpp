@@ -1,20 +1,22 @@
 #include "csv_io.h"
+#include "csv_field_escape.h"
 
 #include <stdexcept>
 
+namespace
+{
+int csv_string_sink(void *context, const char *bytes, size_t length)
+{
+    static_cast<std::string *>(context)->append(bytes, length);
+    return 1;
+}
+}
+
 std::string csv_escape(const std::string &value)
 {
-    if (value.find_first_of(",\"\r\n") == std::string::npos)
-        return value;
-
-    std::string escaped = "\"";
-    for (char c : value)
-    {
-        if (c == '"')
-            escaped += '"';
-        escaped += c;
-    }
-    escaped += '"';
+    std::string escaped;
+    if (!csv_escape_field(value.data(), value.size(), csv_string_sink, &escaped))
+        throw std::runtime_error("No se pudo escapar campo CSV");
     return escaped;
 }
 
