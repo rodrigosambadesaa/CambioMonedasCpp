@@ -210,14 +210,20 @@ int transaction(const char *name, const Update &transform, BigIntArray *result)
 {
     if (!name || !*name)
         return 0;
-    BigIntArray denominations{};
-    if (!cargar_denominaciones_moneda(name, &denominations))
-        return 0;
-    const size_t expected = denominations.len;
-    bigint_array_free(&denominations);
     try
     {
         StockFileLock lock;
+
+        // Denominations are part of the same snapshot as stock.txt. Loading
+        // them after acquiring the shared lock prevents a concurrent
+        // monedas.txt replacement from changing the expected vector between
+        // validation and publication.
+        BigIntArray denominations{};
+        if (!cargar_denominaciones_moneda(name, &denominations))
+            return 0;
+        const size_t expected = denominations.len;
+        bigint_array_free(&denominations);
+
         std::ifstream file("stock.txt", std::ios::binary);
         if (!file)
             return 0;
