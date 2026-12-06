@@ -1,3 +1,4 @@
+#include "monetary_vector.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,8 +72,8 @@ int cargar_stock_moneda(const char *nombreMoneda, BigIntArray *resultado)
  */
 int validar_consistencia_moneda(const char *nombreMoneda)
 {
-    BigIntArray denom = {0};
-    BigIntArray stock = {0};
+    BigIntArray denom{};
+    BigIntArray stock{};
     int ok = 0;
 
     if (!nombreMoneda || !*nombreMoneda)
@@ -439,42 +440,6 @@ int ajustar_stock_lote_transaccional(const char *nombreMoneda, const BigIntArray
         stock_actualizado);
 }
 
-namespace
-{
-bool sum_specific_value(const BigIntArray *denominations, const BigIntArray *pieces, BigInt *total)
-{
-    if (!denominations || !pieces || denominations->len != pieces->len || !denominations->items ||
-        !pieces->items || !total)
-        return false;
-    BigInt aggregate{nullptr};
-    if (!bigint_init(&aggregate, "0"))
-        return false;
-    bool ok = true;
-    for (size_t i = 0; i < pieces->len; ++i)
-    {
-        BigInt value{nullptr}, next{nullptr};
-        ok = bigint_multiply(&denominations->items[i], &pieces->items[i], &value) &&
-             bigint_add(&aggregate, &value, &next);
-        bigint_free(&value);
-        if (!ok)
-        {
-            bigint_free(&next);
-            break;
-        }
-        bigint_free(&aggregate);
-        aggregate = next;
-    }
-    if (ok)
-    {
-        bigint_free(total);
-        *total = aggregate;
-    }
-    else
-        bigint_free(&aggregate);
-    return ok;
-}
-} // namespace
-
 int intercambiar_stock_moneda_transaccional(const char *moneda, const BigIntArray *recibidas,
                                             const BigIntArray *entregadas,
                                             BigIntArray *stock_actualizado)
@@ -489,8 +454,8 @@ int intercambiar_stock_moneda_transaccional(const char *moneda, const BigIntArra
     if (!cargar_denominaciones_moneda(moneda, &denominations))
         return 0;
     BigInt incoming{nullptr}, outgoing{nullptr};
-    bool equal = sum_specific_value(&denominations, recibidas, &incoming) &&
-                 sum_specific_value(&denominations, entregadas, &outgoing) &&
+    bool equal = monetary_value(&denominations, recibidas, &incoming) &&
+                 monetary_value(&denominations, entregadas, &outgoing) &&
                  bigint_compare(&incoming, &outgoing) == 0;
     bigint_array_free(&denominations);
     bigint_free(&incoming);
