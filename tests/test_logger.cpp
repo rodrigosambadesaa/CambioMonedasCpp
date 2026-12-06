@@ -1,4 +1,5 @@
 #include "logger.h"
+#include "logger_escape_contract.h"
 
 #include <iostream>
 #include <sstream>
@@ -18,6 +19,9 @@ class FailingFlushBuffer : public std::stringbuf
 
 int main()
 {
+    if (!logger_escape_contract())
+        return 4;
+
     std::ostringstream log;
     std::string untrusted = "first\r\nforged";
     untrusted.push_back('\0');
@@ -25,7 +29,8 @@ int main()
     logger_write(&log, "INFO: " + untrusted);
     logger_write(&log, "ERROR: value=42; plain");
     logger_write(&log, "INFO: ");
-    if (log.str() != "INFO: first\\r\\nforged??end\nERROR: value=42; plain\nINFO: \n")
+    logger_write(&log, "INFO: Unicode: \xc2\x85\xc2\x9f\xe2\x80\xa8\xe2\x80\xa9\xc3\xa9");
+    if (log.str() != "INFO: first\\r\\nforged??end\nERROR: value=42; plain\nINFO: \nINFO: Unicode: ????\xc3\xa9\n")
         return 1;
 
     if (logger_sanitize("ordinary") != "ordinary" ||
