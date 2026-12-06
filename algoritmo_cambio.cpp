@@ -1,4 +1,5 @@
 #include "algoritmo_cambio.h"
+#include "change_small.h"
 #include <algorithm>
 #include <limits>
 #include <string>
@@ -25,57 +26,22 @@ constexpr std::size_t kInf = std::numeric_limits<std::size_t>::max() / 4;
 
 bool to_size(const BigInt *n, std::size_t limit, std::size_t *out)
 {
-    if (!n || !n->digits || !out || !*n->digits)
-        return false;
-    std::size_t v = 0;
-    for (const char *p = n->digits; *p; ++p)
-    {
-        if (*p < '0' || *p > '9')
-            return false;
-        std::size_t d = static_cast<std::size_t>(*p - '0');
-        if (v > limit / 10 || (v == limit / 10 && d > limit % 10))
-            return false;
-        v = v * 10 + d;
-    }
-    *out = v;
-    return true;
+    return change_to_size(n, limit, out, 0);
 }
 
 bool set_result(const std::vector<std::size_t> &counts, BigIntArray *out)
 {
-    if (!out || counts.empty() || !bigint_array_create(out, counts.size()))
-        return false;
-    for (std::size_t i = 0; i < counts.size(); ++i)
-    {
-        BigInt n{nullptr};
-        std::string s = std::to_string(counts[i]);
-        if (!bigint_init(&n, s.c_str()) || !bigint_array_set(out, i, &n))
-        {
-            bigint_free(&n);
-            bigint_array_free(out);
-            return false;
-        }
-        bigint_free(&n);
-    }
-    return true;
+    return change_publish_sizes(counts.data(), counts.size(), out);
 }
 
 bool read_values(const BigIntArray *a, std::size_t amount, std::vector<std::size_t> *out)
 {
-    if (!a || !a->items || !a->len || !out)
+    if (!a || !a->items || !a->len || !out || amount == SIZE_MAX)
         return false;
     out->assign(a->len, 0);
     for (std::size_t i = 0; i < a->len; ++i)
-    {
-        const char *p = a->items[i].digits;
-        if (!p || !*p)
+        if (!change_to_size(&a->items[i], amount + 1, &(*out)[i], 1))
             return false;
-        for (const char *c = p; *c; ++c)
-            if (*c < '0' || *c > '9')
-                return false;
-        if (!to_size(&a->items[i], amount, &(*out)[i]))
-            (*out)[i] = amount + 1;
-    }
     return true;
 }
 
@@ -933,8 +899,13 @@ int solve(const BigInt *amount, const BigIntArray *denom, const BigIntArray *sto
           std::size_t min_coins, std::size_t max_coins, BigIntArray *result)
 {
     std::size_t requested = 0;
-    if (!amount || !denom || !result)
+    if (!amount || !denom || !result || min_coins > max_coins)
         return 0;
+    if (max_coins == 1 || (max_coins == 2 && denom->len <= 256))
+        return change_short_plan(amount, denom, stock, min_coins, max_coins, 0, nullptr, result);
+    if (denom->len == 1)
+        return change_single_denomination(amount, denom, stock, min_coins, max_coins, 0, nullptr,
+                                           result);
     // For two denominations, a positive lower coin bound may require a
     // mathematically valid but non-minimal solution. Ordinary O(amount) DP
     // stores only the global optimum, and the fallback state search rejects
@@ -1302,48 +1273,6 @@ int solve_near_single_pass(const BigInt *amount, const BigIntArray *denom, const
 
 // Exact closest change for a single denomination, independently of amount
 // size. Unlike the small-DP path, this does not need O(amount) allocations.
-int solve_near_single_big(const BigInt *amount, const BigIntArray *denom, const BigIntArray *stock,
-                          std::size_t min_coins, std::size_t max_coins, BigInt *covered,
-                          BigIntArray *result)
-{
-    if (!amount || !denom || !denom->items || denom->len != 1 || !denom->items[0].digits ||
-        bigint_is_zero(&denom->items[0]) || !covered || !result ||
-        (stock && (!stock->items || stock->len != 1)))
-        return 0;
-
-    BigInt count{nullptr}, remainder{nullptr}, min_value{nullptr};
-    BigInt upper{nullptr}, paid{nullptr};
-    bool ok = bigint_divmod(amount, &denom->items[0], &count, &remainder);
-    if (ok && stock && bigint_compare(&count, &stock->items[0]) > 0)
-        ok = bigint_set(&count, &stock->items[0]);
-    if (ok && max_coins != std::numeric_limits<std::size_t>::max())
-    {
-        ok = bigint_init(&upper, std::to_string(max_coins).c_str());
-        if (ok && bigint_compare(&count, &upper) > 0)
-            ok = bigint_set(&count, &upper);
-    }
-    if (ok)
-        ok = bigint_init(&min_value, std::to_string(min_coins).c_str()) &&
-             !bigint_is_zero(&count) && bigint_compare(&count, &min_value) >= 0 &&
-             bigint_multiply(&count, &denom->items[0], &paid);
-    if (ok)
-    {
-        ok = bigint_array_create(result, 1);
-        if (ok)
-        {
-            ok = bigint_array_set(result, 0, &count) && bigint_set(covered, &paid);
-            if (!ok)
-                bigint_array_free(result);
-        }
-    }
-    bigint_free(&count);
-    bigint_free(&remainder);
-    bigint_free(&min_value);
-    bigint_free(&upper);
-    bigint_free(&paid);
-    return ok ? 1 : 0;
-}
-
 template <typename Solver>
 int solve_near(const BigInt *amount, BigInt *covered, BigIntArray *result, Solver solver)
 {
@@ -1446,107 +1375,6 @@ int calcular_cambio_optimo_stock_con_limite(const BigInt *m, const BigIntArray *
                                             const BigIntArray *st, std::size_t hi, BigIntArray *s)
 {
     return solve(m, d, st, 0, hi, s);
-}
-
-// Exact O(n) closest-change solver for a maximum of ONE coin, even when
-// the requested amount is an arbitrary-precision BigInt beyond the DP bound.
-int solve_near_any_one_coin(const BigInt *amount, const BigIntArray *denom,
-                            const BigIntArray *stock, BigInt *covered, BigIntArray *result)
-{
-    if (!amount || !amount->digits || !denom || !denom->items || !denom->len || !covered ||
-        !result || (stock && (!stock->items || stock->len != denom->len)))
-        return 0;
-    std::size_t best = denom->len;
-    for (std::size_t i = 0; i < denom->len; ++i)
-    {
-        if (!denom->items[i].digits || bigint_is_zero(&denom->items[i]) ||
-            (stock && (!stock->items[i].digits || bigint_is_zero(&stock->items[i]))) ||
-            bigint_compare(&denom->items[i], amount) > 0)
-            continue;
-        if (best == denom->len || bigint_compare(&denom->items[i], &denom->items[best]) > 0)
-            best = i;
-    }
-    if (best == denom->len || !bigint_array_create(result, denom->len))
-        return 0;
-    BigInt zero{nullptr}, one{nullptr};
-    bool ok = bigint_init(&zero, "0") && bigint_init(&one, "1");
-    for (std::size_t i = 0; i < denom->len && ok; ++i)
-        ok = bigint_array_set(result, i, i == best ? &one : &zero);
-    if (ok)
-        ok = bigint_set(covered, &denom->items[best]);
-    bigint_free(&zero);
-    bigint_free(&one);
-    if (!ok)
-        bigint_array_free(result);
-    return ok ? 1 : 0;
-}
-
-// Exhaustive O(n^2) nearest-change solver with at most two pieces.
-// Exact for arbitrary-size amounts, even with stock and a two-piece minimum.
-// Equal covered amounts prefer a single piece over a pair.
-int solve_near_any_two_coins(const BigInt *amount, const BigIntArray *denom,
-                             const BigIntArray *stock, std::size_t minimum, BigInt *covered,
-                             BigIntArray *result)
-{
-    if (!amount || !amount->digits || !denom || !denom->items || !denom->len || denom->len > 256 ||
-        !covered || !result || minimum > 2 ||
-        (stock && (!stock->items || stock->len != denom->len)))
-        return 0;
-    ManagedBig zero("0"), one("1"), two("2"), best("0");
-    std::size_t first = denom->len, second = denom->len;
-
-    const auto available = [&](std::size_t i, const BigInt *need) -> bool
-    {
-        return denom->items[i].digits && !bigint_is_zero(&denom->items[i]) &&
-               (!stock || (stock->items[i].digits && bigint_compare(&stock->items[i], need) >= 0));
-    };
-    if (minimum <= 1)
-        for (std::size_t i = 0; i < denom->len; ++i)
-            if (available(i, &one.number) && bigint_compare(&denom->items[i], amount) <= 0 &&
-                bigint_compare(&denom->items[i], &best.number) > 0)
-            {
-                if (!bigint_set(&best.number, &denom->items[i]))
-                    return 0;
-                first = i;
-                second = denom->len;
-            }
-
-    for (std::size_t i = 0; i < denom->len; ++i)
-    {
-        if (!available(i, &one.number))
-            continue;
-        for (std::size_t j = i; j < denom->len; ++j)
-        {
-            if (!available(j, i == j ? &two.number : &one.number))
-                continue;
-            ManagedBig sum;
-            if (!bigint_add(&denom->items[i], &denom->items[j], &sum.number))
-                return 0;
-            if (bigint_compare(&sum.number, amount) <= 0 &&
-                bigint_compare(&sum.number, &best.number) > 0)
-            {
-                if (!bigint_set(&best.number, &sum.number))
-                    return 0;
-                first = i;
-                second = j;
-            }
-        }
-    }
-    if (first == denom->len || !bigint_array_create(result, denom->len))
-        return 0;
-    bool ok = true;
-    for (std::size_t i = 0; i < denom->len && ok; ++i)
-    {
-        const BigInt *quantity = first == i && second == i   ? &two.number
-                                 : first == i || second == i ? &one.number
-                                                             : &zero.number;
-        ok = bigint_array_set(result, i, quantity);
-    }
-    if (ok)
-        ok = bigint_set(covered, &best.number);
-    if (!ok)
-        bigint_array_free(result);
-    return ok ? 1 : 0;
 }
 
 // Maximum-piece DP for nearest change with a positive lower bound and
@@ -1740,12 +1568,12 @@ static int solve_near_minimum_residue(const BigInt *amount, const BigIntArray *d
 int calcular_cambio_cercano_con_rango(const BigInt *m, const BigIntArray *d, std::size_t lo,
                                       std::size_t hi, BigInt *covered, BigIntArray *s)
 {
-    if (lo <= 1 && hi == 1)
-        return solve_near_any_one_coin(m, d, nullptr, covered, s);
-    if (d && d->len == 1)
-        return solve_near_single_big(m, d, nullptr, lo, hi, covered, s);
-    if (hi == 2 && lo <= 2 && d && d->len <= 256)
-        return solve_near_any_two_coins(m, d, nullptr, lo, covered, s);
+    if (!d || lo > hi)
+        return 0;
+    if (hi == 1 || (hi == 2 && d->len <= 256))
+        return change_short_plan(m, d, nullptr, lo, hi, 1, covered, s);
+    if (d->len == 1)
+        return change_single_denomination(m, d, nullptr, lo, hi, 1, covered, s);
     std::size_t shortAmount = 0;
     if (hi == std::numeric_limits<std::size_t>::max() && lo > 0 &&
         to_size(m, kMaxAmount, &shortAmount))
@@ -1873,12 +1701,12 @@ int calcular_cambio_cercano_stock_con_rango(const BigInt *m, const BigIntArray *
                                             const BigIntArray *st, std::size_t lo, std::size_t hi,
                                             BigInt *covered, BigIntArray *s)
 {
-    if (lo <= 1 && hi == 1)
-        return solve_near_any_one_coin(m, d, st, covered, s);
-    if (d && d->len == 1)
-        return solve_near_single_big(m, d, st, lo, hi, covered, s);
-    if (hi == 2 && lo <= 2 && d && d->len <= 256)
-        return solve_near_any_two_coins(m, d, st, lo, covered, s);
+    if (!d || lo > hi)
+        return 0;
+    if (hi == 1 || (hi == 2 && d->len <= 256))
+        return change_short_plan(m, d, st, lo, hi, 1, covered, s);
+    if (d->len == 1)
+        return change_single_denomination(m, d, st, lo, hi, 1, covered, s);
     std::size_t smallStockAmount = 0;
     if (hi == std::numeric_limits<std::size_t>::max() && lo > 0 &&
         to_size(m, kMaxAmount, &smallStockAmount))
