@@ -3,6 +3,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef __cplusplus
+#define EMPTY_ARRAY {}
+#else
+#define EMPTY_ARRAY {0}
+#endif
+
 static int failed = 0;
 static unsigned long checked = 0;
 
@@ -147,7 +153,7 @@ static void small_case(const BigIntArray *d, const BigIntArray *s, const unsigne
         int expected_value, expected_count;
         oracle(amount, values, stocks, bounded, min, max, nearest, &expected_value,
                &expected_count);
-        BigIntArray solution = {};
+        BigIntArray solution = EMPTY_ARRAY;
         BigInt covered = {0};
         int ok = 0;
         switch (mode)
@@ -185,7 +191,7 @@ static void small_case(const BigIntArray *d, const BigIntArray *s, const unsigne
 static void exhaustive_small_oracle(void)
 {
     const unsigned stocks[3] = {2, 3, 4};
-    BigIntArray stock = {};
+    BigIntArray stock = EMPTY_ARRAY;
     if (!init_int_array(&stock, stocks, 3))
     {
         ++failed;
@@ -196,7 +202,7 @@ static void exhaustive_small_oracle(void)
             for (unsigned c = 1; c <= 5; ++c)
             {
                 unsigned denoms[3] = {a, b, c};
-                BigIntArray d = {};
+                BigIntArray d = EMPTY_ARRAY;
                 if (!init_int_array(&d, denoms, 3))
                 {
                     ++failed;
@@ -214,7 +220,7 @@ static void boundary(const char *name, int mode, const char *amount_text, const 
                      int expected_covered, int expected_count)
 {
     BigInt amount = {0}, covered = {0};
-    BigIntArray d = {0}, s = {}, sol = {};
+    BigIntArray d = EMPTY_ARRAY, s = EMPTY_ARRAY, sol = EMPTY_ARRAY;
     unsigned dval[3] = {0}, sval[3] = {0};
     int ok = 0, bounded = mode == 1 || mode == 3 || mode == 5;
     for (size_t i = 0; i < n; ++i)
@@ -260,8 +266,11 @@ cleanup:
     bigint_free(&covered);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    int small_only = argc == 2 && strcmp(argv[1], "--small-only") == 0;
+    if (argc != 1 && !small_only)
+        return 2;
     const char *d431[] = {"4", "3", "1"};
     const char *s431[] = {"20000", "20000", "20000"};
     const char *d1[] = {"1"};
@@ -271,6 +280,11 @@ int main(void)
     const char *d50001[] = {"50001"};
     const char *s50001[] = {"1"};
     exhaustive_small_oracle();
+    if (small_only)
+    {
+        fprintf(stderr, "Stock-DP oracle: checked %lu scenarios, failures=%d\n", checked, failed);
+        return failed || checked != 14000 ? 1 : 0;
+    }
     boundary("optimal above DP threshold", 0, "50002", d431, NULL, 3, 0, 0, 50002, 12501);
     boundary("stock optimal above DP threshold", 1, "50002", d431, s431, 3, 0, 0, 50002, 12501);
     boundary("exact positive minimum above threshold", 2, "50001", d50001, NULL, 1, 1, 1, 50001, 1);
@@ -283,5 +297,5 @@ int main(void)
     boundary("stock near above threshold should find partial", 5, "50001", d50000, s50000, 1, 0, 1,
              50000, 1);
     fprintf(stderr, "Boundary audit: checked %lu scenarios, failures=%d\n", checked, failed);
-    return failed ? 1 : 0;
+    return failed || checked != 14008 ? 1 : 0;
 }
