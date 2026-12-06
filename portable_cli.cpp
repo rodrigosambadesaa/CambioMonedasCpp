@@ -122,7 +122,7 @@ Blocks read_blocks(const fs::path &path, bool stock = false)
     std::string current, token;
     while (file >> token)
     {
-        if (numeric(token) || stock && token == "-1")
+        if (numeric(token) || (stock && token == "-1"))
         {
             if (current.empty())
                 throw std::runtime_error("Formato de archivo invalido");

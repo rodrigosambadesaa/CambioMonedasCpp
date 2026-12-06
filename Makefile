@@ -84,6 +84,8 @@ test: $(TARGET)
 	./progvoraz_stock_tests
 	$(CXX) $(CXXFLAGS) -I. tests/test_csv_io.cpp csv_io.cpp -o progvoraz_csv_tests
 	./progvoraz_csv_tests
+	$(CXX) $(CXXFLAGS) -I. tests/test_logger.cpp logger.cpp -o progvoraz_logger_tests
+	./progvoraz_logger_tests
 	./$(TARGET) --help
 	./$(TARGET) --input tests/sample_batch.csv --output tests/batch_out.csv
 	grep 'OK total=' tests/batch_out.csv
@@ -94,7 +96,7 @@ test: $(TARGET)
 	./$(TARGET) --history
 
 clean:
-	rm -f progvoraz progvoraz.exe progvoraz_gui progvoraz_gui.exe temporal.exe stock.tmp progvoraz_tests progvoraz_stock_tests progvoraz_csv_tests tests/batch_out.csv tests/stock_out.json tests/report_out.txt *.o
+	rm -f progvoraz progvoraz.exe progvoraz_gui progvoraz_gui.exe temporal.exe stock.tmp progvoraz_tests progvoraz_stock_tests progvoraz_csv_tests progvoraz_logger_tests tests/batch_out.csv tests/stock_out.json tests/report_out.txt *.o
 
 help:
 	@echo "Targets disponibles:"

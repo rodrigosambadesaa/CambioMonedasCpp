@@ -215,7 +215,7 @@ int solve_large_two(const BigInt *amount, const BigIntArray *denom, const BigInt
                     std::size_t minCoins, std::size_t maxCoins, BigIntArray *result)
 {
     if (!amount || !denom || !denom->items || denom->len != 2 || !result ||
-        stock && (!stock->items || stock->len != 2))
+        (stock && (!stock->items || stock->len != 2)))
         return -1;
     std::size_t d0 = 0, d1 = 0;
     if (!to_size(&denom->items[0], 50000, &d0) || !to_size(&denom->items[1], 50000, &d1) ||
@@ -573,7 +573,7 @@ int solve_large_sparse(const BigInt *amount, const BigIntArray *denomination,
         }
         ManagedBig previousBest(best.first);
         int comparison = bigint_compare(&candidate.number, &previousBest.number);
-        if (comparison > 0 || comparison == 0 && key.second < best.second)
+        if (comparison > 0 || (comparison == 0 && key.second < best.second))
         {
             best = key;
             bestPlan = plan;
