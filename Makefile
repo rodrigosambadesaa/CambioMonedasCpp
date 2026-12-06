@@ -36,7 +36,7 @@ debug: $(TARGET)
 release: CXXFLAGS += -O2
 release: $(TARGET)
 
-$(TARGET): $(SRC)
+$(TARGET): $(SRC) $(wildcard *.h)
 	$(CXX) $(CXXFLAGS) $(SRC) -o $(TARGET) $(LDFLAGS)
 
 run: $(TARGET)
@@ -48,7 +48,7 @@ GUI_TARGET := $(GUI_APP).exe
 gui: CXXFLAGS += -O2
 gui: $(GUI_TARGET)
 
-$(GUI_TARGET): $(GUI_SRC_WIN)
+$(GUI_TARGET): $(GUI_SRC_WIN) $(wildcard *.h)
 	$(CXX) $(CXXFLAGS) $(GUI_SRC_WIN) -o $(GUI_TARGET) $(LDFLAGS) -mwindows
 
 run-gui: $(GUI_TARGET)
@@ -69,7 +69,7 @@ GUI_TARGET := $(GUI_APP)
 gui: CXXFLAGS += -O2
 gui: $(GUI_TARGET)
 
-$(GUI_TARGET): $(GUI_SRC_PORTABLE)
+$(GUI_TARGET): $(GUI_SRC_PORTABLE) $(wildcard *.h)
 	$(CXX) $(CXXFLAGS) $(GUI_SRC_PORTABLE) -o $(GUI_TARGET) $(LDFLAGS)
 
 run-gui: $(GUI_TARGET)
