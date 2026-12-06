@@ -1,3 +1,4 @@
+#include "monetary_vector.h"
 #ifndef _WIN32
 
 #include <ctype.h>
@@ -231,19 +232,11 @@ bool read_text(const char *prompt, std::string &value)
 void print_summary(const BigIntArray &denom, const BigIntArray &stock)
 {
     OwnedNumber pieces, value;
-    if (!bigint_init(&pieces.value, "0") || !bigint_init(&value.value, "0"))
-        return;
-
-    for (size_t i = 0; i < denom.len; ++i)
+    if (!monetary_piece_count(&stock, &pieces.value) ||
+        !monetary_value(&denom, &stock, &value.value))
     {
-        OwnedNumber subtotal;
-        if (!bigint_add(&pieces.value, &stock.items[i], &pieces.value) ||
-            !bigint_multiply(&denom.items[i], &stock.items[i], &subtotal.value) ||
-            !bigint_add(&value.value, &subtotal.value, &value.value))
-        {
-            printf("%s\n", tr("Error calculando resumen.", "Error calculating summary."));
-            return;
-        }
+        printf("%s\n", tr("Error calculando resumen.", "Error calculating summary."));
+        return;
     }
 
     printf("%s=%s | %s=%s\n", tr("Piezas", "Pieces"), pieces.value.digits,
@@ -285,20 +278,6 @@ bool read_counts(const BigIntArray &denom, OwnedNumbers &counts, const char *lab
     return true;
 }
 
-bool total_value(const BigIntArray &denom, const BigIntArray &counts, BigInt *total)
-{
-    if (denom.len != counts.len || !bigint_init(total, "0"))
-        return false;
-    for (size_t i = 0; i < denom.len; ++i)
-    {
-        OwnedNumber subtotal;
-        if (!bigint_multiply(&denom.items[i], &counts.items[i], &subtotal.value) ||
-            !bigint_add(total, &subtotal.value, total))
-            return false;
-    }
-    return true;
-}
-
 bool specific_exchange(const char *name, const BigIntArray &denom, BigIntArray &stock, bool limited)
 {
     OwnedNumbers received, returned, persisted;
@@ -307,8 +286,8 @@ bool specific_exchange(const char *name, const BigIntArray &denom, BigIntArray &
         !read_counts(denom, returned, tr("Piezas devueltas:", "Returned pieces:")))
         return false;
 
-    if (!total_value(denom, received.value, &incoming.value) ||
-        !total_value(denom, returned.value, &outgoing.value))
+    if (!monetary_value(&denom, &received.value, &incoming.value) ||
+        !monetary_value(&denom, &returned.value, &outgoing.value))
         throw std::runtime_error("No se pudo calcular el valor");
     if (bigint_compare(&incoming.value, &outgoing.value) != 0)
     {

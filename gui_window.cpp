@@ -1,3 +1,4 @@
+#include "monetary_vector.h"
 #ifdef _WIN32
 #include <ctype.h>
 #include <stdio.h>
@@ -558,21 +559,6 @@ static bool read_counts(HWND control, OwnedArray &counts)
     return !(input >> token);
 }
 
-static bool total_value(const BigIntArray &counts, BigInt *total)
-{
-    if (!counts.items || counts.len != g_denom.len || !bigint_init(total, "0"))
-        return false;
-
-    for (size_t i = 0; i < counts.len; ++i)
-    {
-        OwnedNumber subtotal;
-        if (!bigint_multiply(&g_denom.items[i], &counts.items[i], &subtotal.value) ||
-            !bigint_add(total, &subtotal.value, total))
-            return false;
-    }
-    return true;
-}
-
 static void show_summary()
 {
     if (g_monedaActiva < 0)
@@ -584,20 +570,11 @@ static void show_summary()
     OwnedArray current;
     OwnedNumber pieces, value;
     if (!cargar_stock_moneda(g_monedas[g_monedaActiva], &current.value) ||
-        current.value.len != g_denom.len || !bigint_init(&pieces.value, "0") ||
-        !total_value(current.value, &value.value))
+        current.value.len != g_denom.len || !monetary_piece_count(&current.value, &pieces.value) ||
+        !monetary_value(&g_denom, &current.value, &value.value))
     {
         mostrar_error("Resumen", "No se pudo calcular el inventario actual.");
         return;
-    }
-
-    for (size_t i = 0; i < current.value.len; ++i)
-    {
-        if (!bigint_add(&pieces.value, &current.value.items[i], &pieces.value))
-        {
-            mostrar_error("Resumen", "Error de aritmetica.");
-            return;
-        }
     }
 
     limpiar_resultado_cambio();
@@ -626,8 +603,8 @@ static void apply_specific()
         return;
     }
 
-    if (!total_value(received.value, &incoming.value) ||
-        !total_value(returned.value, &outgoing.value))
+    if (!monetary_value(&g_denom, &received.value, &incoming.value) ||
+        !monetary_value(&g_denom, &returned.value, &outgoing.value))
     {
         mostrar_error("Cambio especifico", "No se pudieron calcular los valores.");
         return;
@@ -712,7 +689,7 @@ static void apply_batch(bool add)
 
     OwnedArray deltas;
     OwnedNumber total;
-    if (!read_counts(g_editBatch, deltas) || !total_value(deltas.value, &total.value))
+    if (!read_counts(g_editBatch, deltas) || !monetary_value(&g_denom, &deltas.value, &total.value))
     {
         mostrar_error("Lote", "Introduce una cantidad valida por denominacion.");
         return;
