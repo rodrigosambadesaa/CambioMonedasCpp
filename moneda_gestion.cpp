@@ -70,6 +70,36 @@ int cargar_stock_moneda(const char *nombreMoneda, BigIntArray *resultado)
  * The loaded arrays must have matching lengths and strictly descending,
  * positive denominations; all stock values are normalized nonnegative BigInts.
  */
+static bool canonical_nonnegative(const BigInt *value)
+{
+    if (!value || !value->digits || value->digits[0] == '\0')
+        return false;
+    if (value->digits[0] == '0' && value->digits[1] != '\0')
+        return false;
+    for (const char *digit = value->digits; *digit != '\0'; ++digit)
+        if (*digit < '0' || *digit > '9')
+            return false;
+    return true;
+}
+
+int validar_vectores_moneda(const BigIntArray *denom, const BigIntArray *stock)
+{
+    if (!denom || !denom->items || denom->len == 0 ||
+        !stock || !stock->items || denom->len != stock->len)
+        return 0;
+
+    for (size_t i = 0; i < denom->len; ++i)
+    {
+        if (!canonical_nonnegative(&denom->items[i]) ||
+            bigint_is_zero(&denom->items[i]) ||
+            !canonical_nonnegative(&stock->items[i]))
+            return 0;
+        if (i != 0 && bigint_compare(&denom->items[i - 1], &denom->items[i]) <= 0)
+            return 0;
+    }
+    return 1;
+}
+
 int validar_consistencia_moneda(const char *nombreMoneda)
 {
     BigIntArray denom{};
@@ -83,16 +113,7 @@ int validar_consistencia_moneda(const char *nombreMoneda)
         !cargar_stock_moneda(nombreMoneda, &stock))
         goto cleanup;
 
-    if (denom.len == 0 || denom.len != stock.len)
-        goto cleanup;
-
-    for (size_t i = 0; i < denom.len; ++i)
-    {
-        if (bigint_is_zero(&denom.items[i]) ||
-            (i != 0 && bigint_compare(&denom.items[i - 1], &denom.items[i]) <= 0))
-            goto cleanup;
-    }
-    ok = 1;
+    ok = validar_vectores_moneda(&denom, &stock);
 
 cleanup:
     bigint_array_free(&denom);
