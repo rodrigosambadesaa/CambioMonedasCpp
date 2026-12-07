@@ -214,6 +214,11 @@ int transaction(const char *name, const Update &transform, BigIntArray *result)
     {
         StockFileLock lock;
 
+        // Validate the denomination/stock relationship while the same
+        // interprocess lock protects the transaction snapshot.
+        if (!validar_consistencia_moneda(name))
+            return 0;
+
         // Denominations are part of the same snapshot as stock.txt. Loading
         // them after acquiring the shared lock prevents a concurrent
         // monedas.txt replacement from changing the expected vector between
