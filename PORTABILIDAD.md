@@ -196,7 +196,7 @@ procesado de argumentos en main.c. El port C++ sigue ahora el mismo contrato:
 - app_console.h / app_console.cpp: lectura y normalización de entradas,
   selección de divisa, cálculo, impresión de resultados JSON/texto,
   administrador de inventario y comandos interactivos
-- portable_cli.cpp: modos no interactivos, servidor, exportaciones y opciones
+- main.cpp: despacho CLI, modos no interactivos, servidor, exportaciones y opciones
 
 La implementación completa de la antigua consola de main.cpp se trasladó
 sin eliminar sus comprobaciones de stock ni su interfaz interactiva.
