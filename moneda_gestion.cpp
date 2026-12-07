@@ -472,7 +472,20 @@ int intercambiar_stock_moneda_transaccional(const char *moneda, const BigIntArra
         moneda,
         [&](const std::vector<std::string> &before, std::vector<std::string> *after)
         {
-            if (before.size() != input.size())
+            // Recheck value equality while transaction() holds the shared
+            // stock lock. The earlier check is only an inexpensive rejection;
+            // this one closes the denomination TOCTOU window.
+            BigIntArray locked_denominations{};
+            BigInt locked_incoming{nullptr}, locked_outgoing{nullptr};
+            bool locked_equal =
+                cargar_denominaciones_moneda(moneda, &locked_denominations) &&
+                monetary_value(&locked_denominations, recibidas, &locked_incoming) &&
+                monetary_value(&locked_denominations, entregadas, &locked_outgoing) &&
+                bigint_compare(&locked_incoming, &locked_outgoing) == 0;
+            bigint_array_free(&locked_denominations);
+            bigint_free(&locked_incoming);
+            bigint_free(&locked_outgoing);
+            if (!locked_equal || before.size() != input.size())
                 return false;
             after->clear();
             for (size_t i = 0; i < before.size(); ++i)
