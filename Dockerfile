@@ -10,8 +10,10 @@ WORKDIR /app
 COPY . .
 
 # Compila el ejecutable principal y la GUI portable
-RUN g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic main.cpp moneda_gestion.cpp bigint.cpp vector_dinamico.cpp algoritmo_cambio.cpp -o progvoraz || true
-RUN g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic gui_portable.cpp moneda_gestion.cpp bigint.cpp algoritmo_cambio.cpp -o progvoraz_gui || true
+# Use the repository build graph so the container cannot silently omit the
+# console, batch, HTTP, logging, JSON or locale translation units.
+RUN make release
+RUN make gui
 
 FROM ubuntu:24.04 AS runtime
 
