@@ -1,9 +1,9 @@
 APP := progvoraz
-SRC := main.cpp app_console.cpp progvoraz_locale.cpp portable_cli.cpp batch_cli.cpp logger.cpp server_http.cpp gui_launcher.cpp csv_io.cpp json_io.cpp exchange_api.cpp vector_dinamico.cpp moneda_gestion.cpp bigint.cpp algoritmo_cambio.cpp
+SRC := main.cpp app_console.cpp progvoraz_locale.cpp batch_cli.cpp logger.cpp server_http.cpp gui_launcher.cpp csv_io.cpp json_io.cpp exchange_api.cpp vector_dinamico.cpp moneda_gestion.cpp bigint.cpp algoritmo_cambio.cpp
 GUI_APP := progvoraz_gui
-GUI_SRC_WIN := gui_window.cpp exchange_api.cpp progvoraz_locale.cpp portable_cli.cpp batch_cli.cpp logger.cpp server_http.cpp gui_launcher.cpp csv_io.cpp json_io.cpp moneda_gestion.cpp bigint.cpp algoritmo_cambio.cpp vector_dinamico.cpp
+GUI_SRC_WIN := gui_window.cpp main.cpp exchange_api.cpp progvoraz_locale.cpp batch_cli.cpp logger.cpp server_http.cpp gui_launcher.cpp csv_io.cpp json_io.cpp moneda_gestion.cpp bigint.cpp algoritmo_cambio.cpp vector_dinamico.cpp
 GUI_SRC_MAC := gui_macos.swift
-GUI_SRC_PORTABLE := gui_portable.cpp progvoraz_locale.cpp exchange_api.cpp portable_cli.cpp batch_cli.cpp logger.cpp server_http.cpp gui_launcher.cpp csv_io.cpp json_io.cpp moneda_gestion.cpp bigint.cpp algoritmo_cambio.cpp vector_dinamico.cpp
+GUI_SRC_PORTABLE := gui_portable.cpp main.cpp progvoraz_locale.cpp exchange_api.cpp batch_cli.cpp logger.cpp server_http.cpp gui_launcher.cpp csv_io.cpp json_io.cpp moneda_gestion.cpp bigint.cpp algoritmo_cambio.cpp vector_dinamico.cpp
 
 CXX ?= g++
 CXXFLAGS ?= -std=c++20 -Wall -Wextra -Wpedantic
@@ -45,7 +45,7 @@ run: $(TARGET)
 ifeq ($(OS),Windows_NT)
 GUI_TARGET := $(GUI_APP).exe
 
-gui: CXXFLAGS += -O2
+gui: CXXFLAGS += -O2 -DPROGVORAZ_GUI
 gui: $(GUI_TARGET)
 
 $(GUI_TARGET): $(GUI_SRC_WIN) $(wildcard *.h)
