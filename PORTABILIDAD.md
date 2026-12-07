@@ -113,10 +113,20 @@ las transacciones nativas de stock. Actions comprueba los menús por
 stdin en Linux, Windows y macOS.
 
 
+## Docker y diferencia entre interfaces
+
+El servicio Docker se llama `progvoraz-portable-console` porque los contenedores
+Linux no muestran la ventana Win32: `make gui` en Linux compila
+`gui_portable.cpp`, una interfaz interactiva de terminal. Para lanzar una
+ventana real en Windows hay que compilar el objetivo nativo fuera del contenedor
+con `make gui` (o `mingw32-make gui`) y ejecutar `progvoraz_gui.exe`.
+La implementación Win32 procede de `gui_window.cpp` y requiere Windows.
+
 ## Lanzador de interfaz gráfica
 
 La consola admite \`progvoraz --gui\` igual que la versión C. Abre la GUI
-compilada correspondiente a la plataforma sin invocar un shell:
+compilada correspondiente a la plataforma sin invocar un shell. En Docker/Linux
+esto abre el ejecutable portable de terminal; no crea una ventana gráfica:
 \`CreateProcessA\` en Windows o \`posix_spawn\` en macOS/Linux.
 En macOS se admite la interfaz Swift compilada con el nombre
 \`progvoraz_gui_swift\` y el ejecutable portable de respaldo.

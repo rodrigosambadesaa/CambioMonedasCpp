@@ -9,7 +9,7 @@ services:
     stdin_open: true
     tty: true
 
-  progvoraz-gui-portable:
+  progvoraz-portable-console:
     build: .
     command: /app/progvoraz_gui
     volumes:
