@@ -19,9 +19,8 @@ FROM ubuntu:24.04 AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libc6 bash \
-    && rm -rf /var/lib/apt/lists/*
+# Ubuntu already provides libc6 and bash; keeping the runtime dependency-free\
+# avoids reinstalling core packages through a potentially stale apt mirror.
 
 WORKDIR /app
 
