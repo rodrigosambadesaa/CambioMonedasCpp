@@ -44,6 +44,26 @@ int main()
             std::ofstream s("stock.txt");
             s << "euro\n4\n2\n-1\ndolar\n1\n2\n";
         }
+
+        BigInt denom_items[] = {{(char *)"5"}, {(char *)"3"}, {(char *)"1"}};
+        BigInt stock_items[] = {{(char *)"4"}, {(char *)"2"}, {(char *)"0"}};
+        BigIntArray denom_view{};
+        denom_view.items = denom_items;
+        denom_view.len = 3;
+        BigIntArray stock_view{};
+        stock_view.items = stock_items;
+        stock_view.len = 3;
+        assert(validar_vectores_moneda(&denom_view, &stock_view));
+        stock_items[2].digits = (char *)"-1";
+        assert(!validar_vectores_moneda(&denom_view, &stock_view));
+        stock_items[2].digits = (char *)"0";
+        denom_items[2].digits = (char *)"3";
+        assert(!validar_vectores_moneda(&denom_view, &stock_view));
+        denom_items[2].digits = (char *)"1";
+        BigIntArray short_stock = stock_view;
+        short_stock.len = 2;
+        assert(!validar_vectores_moneda(&denom_view, &short_stock));
+
         Array overlong({"0", "0", "0", "0"});
         assert(!actualizar_stock_moneda("euro", &overlong.value));
         BigIntArray other{};
