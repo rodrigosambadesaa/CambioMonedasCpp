@@ -66,7 +66,7 @@ run-gui: $(GUI_TARGET)
 else
 GUI_TARGET := $(GUI_APP)
 
-gui: CXXFLAGS += -O2
+gui: CXXFLAGS += -O2 -DPROGVORAZ_GUI
 gui: $(GUI_TARGET)
 
 $(GUI_TARGET): $(GUI_SRC_PORTABLE) $(wildcard *.h)
