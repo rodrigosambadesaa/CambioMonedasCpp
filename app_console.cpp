@@ -208,25 +208,24 @@ static int pedir_cantidad(BigInt *cantidad)
     comando[sizeof(comando) - 1] = '\0';
     a_minusculas(comando);
 
-    if (strcmp(comando, "salir") == 0)
+    if (progvoraz_cmd_is_exit(comando))
         return 3;
 
-    if (strcmp(comando, "limite") == 0 || strcmp(comando, "limit") == 0 ||
-        strcmp(comando, "l") == 0)
+    if (progvoraz_cmd_is_limit(comando) || strcmp(comando, "l") == 0)
         return 5;
     if (strcmp(comando, "cercano") == 0 || strcmp(comando, "nearest") == 0)
         return 6;
-    if (strcmp(comando, "especifico") == 0 || strcmp(comando, "specific") == 0 ||
-        strcmp(comando, "e") == 0 || strcmp(comando, "2") == 0)
+    if (progvoraz_cmd_is_specific(comando) || strcmp(comando, "e") == 0 ||
+        strcmp(comando, "2") == 0)
         return 7;
-    if (strcmp(comando, "historial") == 0 || strcmp(comando, "history") == 0 ||
-        strcmp(comando, "h") == 0 || strcmp(comando, "3") == 0)
+    if (progvoraz_cmd_is_history(comando) || strcmp(comando, "h") == 0 ||
+        strcmp(comando, "3") == 0)
         return 8;
-    if (strcmp(comando, "resumen") == 0 || strcmp(comando, "summary") == 0 ||
-        strcmp(comando, "r") == 0 || strcmp(comando, "4") == 0)
+    if (progvoraz_cmd_is_summary(comando) || strcmp(comando, "r") == 0 ||
+        strcmp(comando, "4") == 0)
         return 9;
 
-    if (strcmp(comando, "volver") == 0 || strcmp(comando, "0") == 0)
+    if (progvoraz_cmd_is_back(comando) || strcmp(comando, "0") == 0)
         return 2;
 
     if (!bigint_init(&tmp, buffer))
@@ -264,11 +263,11 @@ static int pedir_cantidad_admin(BigInt *cantidad)
     comando[sizeof(comando) - 1] = '\0';
     a_minusculas(comando);
 
-    if (strcmp(comando, "salir") == 0)
+    if (progvoraz_cmd_is_exit(comando))
         return 4;
-    if (strcmp(comando, "modo") == 0)
+    if (progvoraz_cmd_is_mode(comando))
         return 3;
-    if (strcmp(comando, "volver") == 0)
+    if (progvoraz_cmd_is_back(comando))
         return 2;
 
     if (!bigint_init(&tmp, buffer))
@@ -297,11 +296,11 @@ static int pedir_indice_denominacion(size_t maximo, size_t *indice)
     comando[sizeof(comando) - 1] = '\0';
     a_minusculas(comando);
 
-    if (strcmp(comando, "salir") == 0)
+    if (progvoraz_cmd_is_exit(comando))
         return 4;
-    if (strcmp(comando, "modo") == 0)
+    if (progvoraz_cmd_is_mode(comando))
         return 3;
-    if (strcmp(comando, "volver") == 0)
+    if (progvoraz_cmd_is_back(comando))
         return 2;
 
     v = strtol(buffer, &fin, 10);
@@ -910,13 +909,13 @@ int app_console_run(void)
             }
 
             normalizar_clave(moneda, monedaCmd, sizeof(monedaCmd));
-            if (strcmp(monedaCmd, "salir") == 0)
+            if (progvoraz_cmd_is_exit(monedaCmd))
             {
                 ejecutando = 0;
                 break;
             }
 
-            if (strcmp(monedaCmd, "modo") == 0 || strcmp(monedaCmd, "volver") == 0)
+            if (progvoraz_cmd_is_mode(monedaCmd) || progvoraz_cmd_is_back(monedaCmd))
             {
                 opcion = 0;
                 break;
@@ -969,22 +968,22 @@ int app_console_run(void)
                     }
 
                     a_minusculas(accion);
-                    if (strcmp(accion, "salir") == 0)
+                    if (progvoraz_cmd_is_exit(accion))
                     {
                         ejecutando = 0;
                         break;
                     }
-                    if (strcmp(accion, "modo") == 0)
+                    if (progvoraz_cmd_is_mode(accion))
                     {
                         opcion = 0;
                         break;
                     }
-                    if (strcmp(accion, "volver") == 0)
+                    if (progvoraz_cmd_is_back(accion))
                         break;
 
-                    if (strcmp(accion, "anadir") == 0)
+                    if (progvoraz_cmd_is_add(accion))
                         esSuma = 1;
-                    else if (strcmp(accion, "quitar") == 0)
+                    else if (progvoraz_cmd_is_remove(accion))
                         esSuma = 0;
                     else
                     {
